@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: tietie-party
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PUBLIC_URL
+        sync: false

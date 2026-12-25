@@ -1,0 +1,19 @@
+{
+  "name": "tietie-party",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "贴贴猜词 —— 在微信里点开链接就能玩的实时好友猜词游戏",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test --test-isolation=none test/game.test.js test/server.test.js test/wechat.test.js",
+    "test:e2e": "node test/browser.e2e.mjs",
+    "verify:live": "node test/verify-live.mjs",
+    "scenes": "node test/visual-scenes.mjs",
+    "screenshots": "node test/capture-screenshots.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,203 @@
+/**
+ * 上线后验收脚本：对任意已部署的网址跑一遍最小可玩闭环。
+ *
+ * 用法：
+ *   node test/verify-live.mjs https://xxx.zeabur.app
+ *   BASE_URL=https://xxx.zeabur.app node test/verify-live.mjs
+ *
+ * 它会创建一个临时房间、模拟两位玩家开局、检查 SSE、按灭词板、猜错与猜中，最后两位玩家都离桌。
+ */
+import assert from 'node:assert/strict';
+
+const argUrl = process.argv[2] || process.env.BASE_URL;
+if (!argUrl) {
+  console.error('用法: node test/verify-live.mjs https://你的公网地址');
+  process.exit(2);
+}
+const base = argUrl.replace(/\/+$/, '');
+
+async function request(path, { method = 'GET', body, timeout = 15000 } = {}) {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  });
+  const text = await response.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = null;
+  }
+  return { response, text, data };
+}
+
+async function api(path, options = {}) {
+  const { response, text, data } = await request(path, options);
+  if (!response.ok) {
+    throw new Error(`${options.method || 'GET'} ${path} -> HTTP ${response.status}: ${text.slice(0, 300)}`);
+  }
+  if (response.headers.get('content-type')?.includes('application/json')) return data;
+  return text;
+}
+
+async function readFirstSseState(path, timeout = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(`${base}${path}`, {
+      headers: { Accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200, `SSE status (${response.status})`);
+    assert.match(response.headers.get('content-type') || '', /text\/event-stream/);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let sawComment = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.includes(': keep-alive')) sawComment = true;
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (block.includes('event: state')) {
+          const dataLines = block
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trimStart());
+          if (dataLines.length) {
+            await reader.cancel().catch(() => {});
+            return JSON.parse(dataLines.join('\n'));
+          }
+        }
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
+    throw new Error(`SSE 流提前结束，没收到 state 事件${sawComment ? '（只收到保活注释）' : ''}`);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+console.log(`\n检查线上地址：${base}\n`);
+
+// 1. 健康检查、首页与安全头
+const health = await api('/api/health');
+assert.equal(health.ok, true, 'health.ok');
+assert.ok(Number.isInteger(health.rooms), 'health.rooms');
+console.log(`✓ 健康检查通过（当前 ${health.rooms} 个房间）`);
+
+const home = await request('/');
+assert.equal(home.response.status, 200);
+assert.match(home.response.headers.get('content-type') || '', /text\/html/);
+assert.match(home.text, /贴贴猜词/);
+assert.match(home.response.headers.get('content-security-policy') || '', /default-src 'self'/);
+assert.equal(home.response.headers.get('x-content-type-options'), 'nosniff');
+console.log('✓ 首页可访问，CSP 与安全响应头正常');
+
+const config = await api('/api/config');
+assert.equal(typeof config.wechatOAuth, 'boolean');
+if (config.publicUrl) {
+  assert.equal(
+    config.publicUrl.replace(/\/+$/, ''),
+    base,
+    'PUBLIC_URL 应与实际访问地址一致（可在平台环境变量里修正后重新部署）',
+  );
+  console.log(`✓ PUBLIC_URL 配置正确：${config.publicUrl}`);
+} else {
+  console.log('· 未设置 PUBLIC_URL（不影响基础游玩；邀请链接会用浏览器当前地址）');
+}
+
+// 2. 建房、二人入座与 SSE
+const created = await api('/api/rooms', {
+  method: 'POST',
+  body: { name: '上线验收-甲', avatar: 'preset:fox', packId: 'kitchen' },
+});
+const code = created.roomCode;
+const hostId = created.playerId;
+assert.match(code, /^[A-Z0-9]{4}$/);
+assert.equal(created.state.status, 'lobby');
+console.log(`✓ 创建房间成功：${code}`);
+
+const joined = await api(`/api/rooms/${code}/join`, {
+  method: 'POST',
+  body: { name: '上线验收-乙', avatar: 'preset:panda' },
+});
+const guestId = joined.playerId;
+console.log('✓ 第二位玩家通过接口入座成功');
+
+const sseState = await readFirstSseState(`/api/events?room=${code}&playerId=${hostId}`);
+assert.equal(sseState.code, code);
+assert.equal(sseState.status, 'lobby');
+assert.equal(sseState.players.length, 2);
+console.log('✓ SSE 实时连接正常，收到房间状态广播');
+
+// 3. 开局、私密视图、按灭、猜错、猜中
+const started = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'start' },
+});
+assert.equal(started.state.status, 'playing');
+assert.equal(started.state.words.length, 24);
+assert.equal(started.state.players.find((player) => player.id === hostId).word, null);
+assert.equal(started.state.viewer.word, null);
+console.log('✓ 开局成功，自己的词在自己视角里为 null');
+
+const guestView = await api(`/api/rooms/${code}?playerId=${guestId}`);
+const hostWord = guestView.state.players.find((player) => player.id === hostId).word;
+const guestWordAsSeenByHost = started.state.players.find((player) => player.id === guestId).word;
+assert.ok(hostWord && guestWordAsSeenByHost && hostWord !== guestWordAsSeenByHost);
+console.log('✓ 双方都能看到对方的词');
+
+const wrongWord = started.state.words.find((word) => word !== hostWord);
+const toggledOff = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'toggle', word: wrongWord },
+});
+assert.equal(toggledOff.excluded, true);
+assert.ok(toggledOff.state.viewer.excluded.includes(wrongWord));
+const toggledOn = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'toggle', word: wrongWord },
+});
+assert.equal(toggledOn.excluded, false);
+assert.ok(!toggledOn.state.viewer.excluded.includes(wrongWord));
+console.log('✓ 词板按灭后能重新点亮');
+
+const secondWrong = started.state.words.find((word) => word !== hostWord && word !== wrongWord);
+const wrongGuess = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'guess', word: secondWrong },
+});
+assert.equal(wrongGuess.correct, false);
+assert.equal(wrongGuess.state.status, 'playing');
+assert.ok(wrongGuess.state.viewer.excluded.includes(secondWrong));
+console.log('✓ 猜错会自动按灭，本轮继续');
+
+const correctGuess = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'guess', word: hostWord },
+});
+assert.equal(correctGuess.correct, true);
+assert.equal(correctGuess.state.status, 'finished');
+assert.equal(correctGuess.state.viewer.word, hostWord);
+assert.equal(correctGuess.state.winnerName, '上线验收-甲');
+console.log('✓ 猜中后结算，自己的词才揭晓');
+
+// 4. 收尾：验收用的两位玩家主动离桌
+await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'leave' },
+});
+await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'leave' },
+});
+console.log('✓ 验收房间已清理');
+console.log('\n全部通过：这个公网地址可以发给朋友试玩了。\n');
