@@ -50,6 +50,46 @@ const AVATARS = {
     bg: '#F7E2A2',
     svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M56 22q-3-9 5-12M60 24q6-10 13-6" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round"/><ellipse cx="20" cy="82" rx="11" ry="18" fill="#F6CE5E" stroke="${INK}" stroke-width="4" transform="rotate(28 20 82)"/><ellipse cx="100" cy="82" rx="11" ry="18" fill="#F6CE5E" stroke="${INK}" stroke-width="4" transform="rotate(-28 100 82)"/><ellipse cx="60" cy="68" rx="43" ry="40" fill="#F6CE5E" stroke="${INK}" stroke-width="4"/><circle cx="46" cy="62" r="4" fill="${INK}"/><circle cx="74" cy="62" r="4" fill="${INK}"/><path d="M52 72q8-4 16 0-4 8-8 9-4-1-8-9z" fill="#EC8A47" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="78" r="6" fill="#F1A08B" opacity=".7"/><circle cx="88" cy="78" r="6" fill="#F1A08B" opacity=".7"/></svg>`,
   },
+  koala: {
+    label: '考拉',
+    bg: '#DCE7DF',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="25" cy="36" r="20" fill="#9FADA5" stroke="${INK}" stroke-width="4"/><circle cx="95" cy="36" r="20" fill="#9FADA5" stroke="${INK}" stroke-width="4"/><circle cx="25" cy="36" r="11" fill="#DDE7DF"/><circle cx="95" cy="36" r="11" fill="#DDE7DF"/><ellipse cx="60" cy="69" rx="41" ry="39" fill="#AAB9B0" stroke="${INK}" stroke-width="4"/><circle cx="45" cy="63" r="4" fill="${INK}"/><circle cx="75" cy="63" r="4" fill="${INK}"/><ellipse cx="60" cy="76" rx="11" ry="14" fill="#443B35" stroke="${INK}" stroke-width="3"/><ellipse cx="57" cy="72" rx="3" ry="2.5" fill="#7A6E66"/><path d="M60 90v3M60 91c-4 4-9 3-11 0M60 91c4 4 9 3 11 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="30" cy="82" r="6" fill="#EAA49A" opacity=".6"/><circle cx="90" cy="82" r="6" fill="#EAA49A" opacity=".6"/></svg>`,
+  },
+  tiger: {
+    label: '老虎',
+    bg: '#F6D3A3',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="28" cy="35" r="17" fill="#DD7D31" stroke="${INK}" stroke-width="4"/><circle cx="92" cy="35" r="17" fill="#DD7D31" stroke="${INK}" stroke-width="4"/><circle cx="28" cy="35" r="8" fill="#F6C98F"/><circle cx="92" cy="35" r="8" fill="#F6C98F"/><ellipse cx="60" cy="69" rx="43" ry="40" fill="#F09A48" stroke="${INK}" stroke-width="4"/><path d="M31 48q6 1 11 4M34 38q5 1 9 5M89 48q-6 1-11 4M86 38q-5 1-9 5M48 31l2 10M60 30v11M72 31l-2 10" fill="none" stroke="#3E332C" stroke-width="4.5" stroke-linecap="round"/><ellipse cx="60" cy="82" rx="25" ry="19" fill="#FFF1D8"/><circle cx="46" cy="64" r="4" fill="${INK}"/><circle cx="74" cy="64" r="4" fill="${INK}"/><path d="M55 74q5-3 10 0-2 6-5 7-3-1-5-7z" fill="${INK}"/><path d="M60 81v5M60 86c-4 4-9 4-11 0M60 86c4 4 9 4 11 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="31" cy="80" r="5.5" fill="#F4A08B" opacity=".65"/><circle cx="89" cy="80" r="5.5" fill="#F4A08B" opacity=".65"/></svg>`,
+  },
+  lion: {
+    label: '小狮子',
+    bg: '#F2D596',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><g fill="#C4833F" stroke="${INK}" stroke-width="4"><circle cx="60" cy="22" r="17"/><circle cx="35" cy="33" r="18"/><circle cx="85" cy="33" r="18"/><circle cx="21" cy="57" r="17"/><circle cx="99" cy="57" r="17"/><circle cx="29" cy="84" r="17"/><circle cx="91" cy="84" r="17"/><circle cx="60" cy="100" r="16"/></g><circle cx="33" cy="51" r="9" fill="#E8A05B" stroke="${INK}" stroke-width="3.5"/><circle cx="87" cy="51" r="9" fill="#E8A05B" stroke="${INK}" stroke-width="3.5"/><ellipse cx="60" cy="67" rx="33" ry="33" fill="#F2B66B" stroke="${INK}" stroke-width="4"/><ellipse cx="60" cy="81" rx="23" ry="17" fill="#FFE9C9"/><circle cx="47" cy="63" r="4" fill="${INK}"/><circle cx="73" cy="63" r="4" fill="${INK}"/><path d="M55 74q5-3 10 0-2 6-5 7-3-1-5-7z" fill="${INK}"/><path d="M60 81v4M60 85c-4 4-9 4-11 0M60 85c4 4 9 4 11 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="35" cy="80" r="5" fill="#E88D77" opacity=".6"/><circle cx="85" cy="80" r="5" fill="#E88D77" opacity=".6"/></svg>`,
+  },
+  pig: {
+    label: '小猪',
+    bg: '#F5D5DE',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M32 43 25 24q8-5 15 0l8 12z" fill="#F3A3B2" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/><path d="M88 43 95 24q-8-5-15 0l-8 12z" fill="#F3A3B2" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/><path d="M28 35 27 27l6 4zM92 35l1-8-6 4z" fill="#F8C1C9"/><ellipse cx="60" cy="68" rx="43" ry="40" fill="#F6ABB9" stroke="${INK}" stroke-width="4"/><circle cx="46" cy="61" r="4" fill="${INK}"/><circle cx="74" cy="61" r="4" fill="${INK}"/><ellipse cx="60" cy="79" rx="20" ry="15" fill="#FBD0D7" stroke="${INK}" stroke-width="3.5"/><ellipse cx="53" cy="79" rx="3" ry="4.8" fill="${INK}"/><ellipse cx="67" cy="79" rx="3" ry="4.8" fill="${INK}"/><path d="M49 97q11 7 22 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="29" cy="83" r="6" fill="#F08B9B" opacity=".6"/><circle cx="91" cy="83" r="6" fill="#F08B9B" opacity=".6"/></svg>`,
+  },
+  whale: {
+    label: '小鲸鱼',
+    bg: '#CFE3ED',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M60 39q-4-12 4-19M66 39q7-10 15-5" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round"/><circle cx="53" cy="19" r="3.5" fill="#9CC9DD" stroke="${INK}" stroke-width="2"/><circle cx="81" cy="29" r="3" fill="#9CC9DD" stroke="${INK}" stroke-width="2"/><ellipse cx="60" cy="72" rx="45" ry="35" fill="#83B5CE" stroke="${INK}" stroke-width="4"/><path d="M20 78c8 22 24 29 40 29s32-7 40-29c-26 13-54 13-80 0z" fill="#FFF4E4"/><circle cx="42" cy="66" r="4" fill="${INK}"/><circle cx="78" cy="66" r="4" fill="${INK}"/><path d="M51 77q9 7 18 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><path d="M93 85q15 5 10 16-13 0-17-9z" fill="#6FA4BF" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/><circle cx="30" cy="77" r="5" fill="#F5A6B4" opacity=".6"/><circle cx="90" cy="77" r="5" fill="#F5A6B4" opacity=".6"/></svg>`,
+  },
+  monkey: {
+    label: '小猴子',
+    bg: '#EED4AF',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="24" cy="59" r="16" fill="#B97C4D" stroke="${INK}" stroke-width="4"/><circle cx="96" cy="59" r="16" fill="#B97C4D" stroke="${INK}" stroke-width="4"/><circle cx="24" cy="59" r="9" fill="#E6B58A"/><circle cx="96" cy="59" r="9" fill="#E6B58A"/><ellipse cx="60" cy="69" rx="41" ry="40" fill="#B97C4D" stroke="${INK}" stroke-width="4"/><path d="M60 39c-15 0-25 10-25 21 0 5 5 6 10 5 6-2 10-6 15-6s9 4 15 6c5 1 10 0 10-5 0-11-10-21-25-21z" fill="#F6D7B4"/><circle cx="47" cy="61" r="4" fill="${INK}"/><circle cx="73" cy="61" r="4" fill="${INK}"/><ellipse cx="60" cy="77" rx="24" ry="19" fill="#F4D2AD"/><ellipse cx="55" cy="75" rx="2.6" ry="3.8" fill="${INK}"/><ellipse cx="65" cy="75" rx="2.6" ry="3.8" fill="${INK}"/><path d="M49 86q11 8 22 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="32" cy="81" r="5.5" fill="#E58F78" opacity=".6"/><circle cx="88" cy="81" r="5.5" fill="#E58F78" opacity=".6"/></svg>`,
+  },
+  sheep: {
+    label: '小绵羊',
+    bg: '#E7DFD0',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><g fill="#FFF7E9" stroke="${INK}" stroke-width="4"><circle cx="35" cy="42" r="19"/><circle cx="60" cy="30" r="21"/><circle cx="85" cy="42" r="19"/><circle cx="22" cy="67" r="16"/><circle cx="98" cy="67" r="16"/><circle cx="36" cy="94" r="16"/><circle cx="84" cy="94" r="16"/><circle cx="60" cy="101" r="15"/></g><ellipse cx="24" cy="73" rx="11" ry="16" fill="#E7B1A1" stroke="${INK}" stroke-width="4" transform="rotate(-28 24 73)"/><ellipse cx="96" cy="73" rx="11" ry="16" fill="#E7B1A1" stroke="${INK}" stroke-width="4" transform="rotate(28 96 73)"/><ellipse cx="60" cy="70" rx="31" ry="30" fill="#F7E4CE" stroke="${INK}" stroke-width="4"/><circle cx="48" cy="65" r="4" fill="${INK}"/><circle cx="72" cy="65" r="4" fill="${INK}"/><ellipse cx="60" cy="77" rx="7" ry="5" fill="${INK}"/><path d="M60 82v4M60 86c-3 4-8 4-10 0M60 86c3 4 8 4 10 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="37" cy="79" r="5" fill="#F0A8A0" opacity=".6"/><circle cx="83" cy="79" r="5" fill="#F0A8A0" opacity=".6"/></svg>`,
+  },
+  deer: {
+    label: '小鹿',
+    bg: '#EBD9BC',
+    svg: `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M44 40q-7-12-13-15M36 31 26 30M44 35l2-12M76 40q7-12 13-15M84 31l10-1M76 35l-2-12" fill="none" stroke="#7A5434" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="24" cy="58" rx="14" ry="8.5" fill="#D89B66" stroke="${INK}" stroke-width="4" transform="rotate(-28 24 58)"/><ellipse cx="96" cy="58" rx="14" ry="8.5" fill="#D89B66" stroke="${INK}" stroke-width="4" transform="rotate(28 96 58)"/><ellipse cx="25" cy="59" rx="7" ry="3.5" fill="#F4C7B1" transform="rotate(-28 25 59)"/><ellipse cx="95" cy="59" rx="7" ry="3.5" fill="#F4C7B1" transform="rotate(28 95 59)"/><ellipse cx="60" cy="70" rx="38" ry="37" fill="#D59A65" stroke="${INK}" stroke-width="4"/><circle cx="46" cy="54" r="3.5" fill="#FFF1D9"/><circle cx="60" cy="48" r="4" fill="#FFF1D9"/><circle cx="74" cy="54" r="3.5" fill="#FFF1D9"/><ellipse cx="60" cy="84" rx="23" ry="18" fill="#FCE8D2"/><circle cx="47" cy="66" r="4" fill="${INK}"/><circle cx="73" cy="66" r="4" fill="${INK}"/><ellipse cx="60" cy="79" rx="6.5" ry="4.5" fill="${INK}"/><path d="M60 83v4M60 87c-3 4-8 4-10 0M60 87c3 4 8 4 10 0" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/><circle cx="34" cy="81" r="5.5" fill="#EBA38E" opacity=".6"/><circle cx="86" cy="81" r="5.5" fill="#EBA38E" opacity=".6"/></svg>`,
+  },
 };
 const AVATAR_IDS = Object.keys(AVATARS);
 
@@ -721,6 +761,8 @@ function connectEvents() {
       const notice = JSON.parse(event.data);
       if (notice.type === 'wrong' && notice.playerId !== ui.me.playerId) {
         showToast(`${notice.name} 猜「${notice.word}」没中，已经按灭啦`);
+      } else if (notice.type === 'solved' && notice.playerId !== ui.me.playerId) {
+        showToast(`${notice.name} 猜中「${notice.word}」！${notice.points > 0 ? `本轮 +${notice.points} 分` : '已猜中'}`);
       }
     } catch {
       /* 忽略 */
@@ -777,7 +819,7 @@ function applyState(next, { announce = true } = {}) {
 
   if (ui.modal?.type === 'guess') {
     const viewer = next.viewer;
-    if (next.status !== 'playing' || viewer.waiting || viewer.solved) {
+    if (next.status !== 'playing' || viewer.waiting || viewer.solved || !viewer.isTurn || viewer.guessesRemaining <= 0) {
       ui.modal = null;
       ui.busyGuess = false;
     } else if (ui.modal.selected && viewer.excluded.includes(ui.modal.selected)) {
@@ -850,7 +892,12 @@ function lobbyContentHTML(s) {
   const count = s.players.length;
   const slotCount = count <= 4 ? 4 : 8;
   const emptyCount = Math.max(0, slotCount - count);
-  const selectedPack = s.packs.find((pack) => pack.id === s.packId) || s.pack;
+  const selectedPackIds = (Array.isArray(s.packIds) ? s.packIds : [s.packId]);
+  const selectedPacks = selectedPackIds.map((id) => s.packs.find((pack) => pack.id === id)).filter(Boolean);
+  const primaryPack = selectedPacks[0] || s.pack;
+  const totalRounds = s.totalRounds || 4;
+  const minRounds = s.minRounds || 3;
+  const maxRounds = s.maxRounds || 6;
   const canStart = viewerHost && count >= s.minPlayers;
 
   const seats = [
@@ -858,14 +905,25 @@ function lobbyContentHTML(s) {
     ...Array.from({ length: emptyCount }, emptySeatHTML),
   ].join('');
 
+  const roundButtons = Array.from({ length: maxRounds - minRounds + 1 }, (_, index) => minRounds + index)
+    .map((rounds) => `<button type="button" class="round-option${rounds === totalRounds ? ' is-selected' : ''}" data-action="set-rounds" data-rounds="${rounds}" aria-pressed="${rounds === totalRounds}" ${viewerHost ? '' : 'disabled'}>${rounds} 轮</button>`)
+    .join('');
+
   const packTiles = s.packs.map((pack) => {
-    const selected = pack.id === selectedPack.id;
+    const selected = selectedPackIds.includes(pack.id);
     return `<button type="button" class="pack-tile${selected ? ' is-selected' : ''}" data-action="set-pack" data-pack="${esc(pack.id)}" aria-pressed="${selected}" ${viewerHost ? '' : 'disabled'} style="--pack-soft:${pack.soft};--pack-tone:${pack.tone}">
+      ${selected ? '<span class="pack-check" aria-hidden="true">✓</span>' : ''}
       <span class="pack-icon">${esc(pack.icon)}</span>
       <span class="pack-name">${esc(pack.name)}</span>
       <span class="pack-meta">${pack.wordCount} 词</span>
     </button>`;
   }).join('');
+
+  const scoreRule = count >= 3
+    ? `${count} 人计分：第 1 个猜中 +${count}，第 2 个 +${count - 1}，依次递减，最后一个 +1；无人猜中 0 分。`
+    : count === 2
+      ? '2 人计分：先猜中 +2，第二个猜中 +1；没人猜中 0 分。'
+      : '至少 2 人开局；按人数计分：第 1 个猜中 +人数，之后依次递减 1 分。';
 
   const headline = lobbyHeadline(count, viewerHost);
   const subtitle = count <= 1
@@ -894,21 +952,29 @@ function lobbyContentHTML(s) {
 
     <section class="pack-section" aria-labelledby="pack-title">
       <div class="section-head">
-        <h2 id="pack-title">选个词库</h2>
-        <span>${viewerHost ? '点一下就能换主题' : '由房主选择，大家看到的是同一套'}</span>
+        <h2 id="pack-title">开桌设置</h2>
+        <span>${viewerHost ? '轮数和题库由你定，客人实时看到' : '轮数和题库由房主设置'}</span>
       </div>
-      <div class="pack-grid">${packTiles}</div>
+      <div class="config-row config-row--rounds">
+        <div class="config-label"><strong>玩几轮</strong><span>共 ${totalRounds} 轮 · 累计最高分获胜</span></div>
+        <div class="round-options" role="group" aria-label="设置轮数">${roundButtons}</div>
+      </div>
+      <div class="config-row config-row--packs">
+        <div class="config-label"><strong>选题库</strong><span>已选 ${selectedPacks.length} / 最多 ${totalRounds} 个 · 每轮随机抽 1 个</span></div>
+        <div class="pack-grid">${packTiles}</div>
+      </div>
       <div class="pack-preview">
-        <span class="pack-preview-icon" style="--pack-soft:${selectedPack.soft};--pack-tone:${selectedPack.tone}">${esc(selectedPack.icon)}</span>
-        <div><strong>${esc(selectedPack.name)}</strong><span>${esc(selectedPack.blurb)} · 本轮从这 ${selectedPack.wordCount} 个词里洗牌</span></div>
+        <span class="pack-preview-icon" style="--pack-soft:${primaryPack.soft};--pack-tone:${primaryPack.tone}">${esc(primaryPack.icon)}</span>
+        <div><strong>${esc(selectedPacks.map((pack) => pack.name).join(' ＋ '))}</strong><span>每轮先随机抽 1 个题库，再从里面随机抽 ${primaryPack.wordCount} 个词；选中的题库都会轮到，不会连续重复同一个。</span></div>
       </div>
+      <div class="score-rule"><span class="score-rule-icon" aria-hidden="true">${ICONS.rosette}</span><p>${esc(scoreRule)}</p></div>
     </section>
 
     <section class="howto" aria-label="怎么玩">
       <div class="howto-step"><span class="howto-num">1</span><p><strong>看朋友的词</strong><span>你的头顶没有词，朋友的全看得见。</span></p></div>
-      <div class="howto-step"><span class="howto-num">2</span><p><strong>开口问朋友</strong><span>“我是动物吗？”只问能答是或不是的问题。</span></p></div>
-      <div class="howto-step"><span class="howto-num">3</span><p><strong>把不可能的按灭</strong><span>词板点一下熄灭，再点一下点亮。</span></p></div>
-      <div class="howto-step"><span class="howto-num">4</span><p><strong>猜出自己的词</strong><span>锁定一个还亮着的词，先猜中的赢。</span></p></div>
+      <div class="howto-step"><span class="howto-num">2</span><p><strong>轮到你时开口问</strong><span>“我是动物吗？”只问能答是或不是的问题；问完点“跳过”。</span></p></div>
+      <div class="howto-step"><span class="howto-num">3</span><p><strong>把不可能的按灭</strong><span>只有轮到你时才能按；点一下熄灭，再点一下点亮。</span></p></div>
+      <div class="howto-step"><span class="howto-num">4</span><p><strong>两次机会猜自己</strong><span>每回合最多猜一次、本轮共两次；按猜中顺序拿 N、N−1……到 1 分；共 ${totalRounds} 轮，看累计总分。</span></p></div>
     </section>
 
     <div class="lobby-actions">
@@ -925,7 +991,7 @@ function orderedPlayers(s) {
   return self ? [self, ...s.players.filter((player) => !player.isViewer)] : [...s.players];
 }
 
-function gameSeatHTML(player) {
+function gameSeatHTML(player, s) {
   const self = player.isViewer;
   let above = '';
   if (!self) {
@@ -935,60 +1001,143 @@ function gameSeatHTML(player) {
       above = '<div class="waiting-tag">下局加入</div>';
     }
   }
-  return `<div class="seat${self ? ' seat--self' : ''}${player.online ? '' : ' is-offline'}"${player.online ? '' : ' title="这位朋友暂时离开了"'}>
+  const exhausted = !player.waiting && !player.solved && player.guessesRemaining <= 0;
+  const classes = ['seat', self ? 'seat--self' : '', player.isTurn ? 'seat--active' : '', player.solved ? 'seat--solved' : '', exhausted ? 'seat--exhausted' : '', player.online ? '' : 'is-offline'].filter(Boolean).join(' ');
+  let resultBadge = '';
+  if (player.solved) {
+    resultBadge = `<span class="seat-badge seat-badge--solved seat-badge--float">${player.roundPoints > 0 ? `+${player.roundPoints}分` : '已中'}</span>`;
+  } else if (exhausted) {
+    resultBadge = '<span class="seat-badge seat-badge--out seat-badge--float">用完</span>';
+  }
+  return `<div class="${classes}"${player.online ? '' : ' title="这位朋友暂时离开了"'}>
     ${above}
     <div class="seat-avatar-wrap">
       ${avatarHTML(player.avatar, self ? 'avatar--self' : '')}
       ${player.isHost ? `<span class="seat-badge seat-badge--crown seat-badge--float" title="房主" aria-label="房主">${ICONS.crown}</span>` : ''}
+      ${player.isTurn ? `<span class="seat-badge seat-badge--turn seat-badge--float">${self ? '轮到你' : '轮到TA'}</span>` : ''}
       ${self ? '<span class="seat-badge seat-badge--you seat-badge--float">你</span>' : ''}
+      ${resultBadge}
     </div>
     <div class="seat-name">${esc(player.name)}${self ? '<span class="sr-only">（你）</span>' : ''}</div>
   </div>`;
 }
 
+function scoreboardHTML(s) {
+  const ordered = s.players
+    .map((player, index) => ({ player, index }))
+    .sort((a, b) => (b.player.score - a.player.score)
+      || (b.player.roundPoints - a.player.roundPoints)
+      || (a.index - b.index))
+    .map((item) => item.player);
+  const rows = ordered.map((player, index) => {
+    const leader = index === 0 && player.score > 0;
+    const delta = s.status === 'playing' && player.roundPoints > 0
+      ? `<em class="score-delta">+${player.roundPoints}</em>`
+      : '';
+    return `<li class="score-row${leader ? ' score-row--leader' : ''}${player.isViewer ? ' score-row--self' : ''}">
+      <span class="score-rank">${index + 1}</span>
+      ${avatarHTML(player.avatar, 'avatar--score')}
+      <span class="score-name">${esc(player.name)}${player.isViewer ? '<span class="score-you">你</span>' : ''}</span>
+      <span class="score-points">${player.score}<small>分</small>${delta}</span>
+    </li>`;
+  }).join('');
+  return `<aside class="scoreboard" aria-label="实时积分榜">
+    <div class="scoreboard-head">
+      <h2>积分榜</h2>
+      <span class="scoreboard-round">${s.gameOver ? '最终结果' : `第 ${s.round} / ${s.totalRounds} 轮`}</span>
+    </div>
+    <ol class="score-list">${rows}</ol>
+  </aside>`;
+}
+
 function resultHTML(s) {
-  const won = s.winnerId === s.viewer.id;
   const viewerHost = s.hostId === s.viewer.id;
-  const winnerName = s.winnerName || '有朋友';
-  const ownWord = s.viewer.word || '—';
-  const otherAnswer = !won && s.winnerWord
-    ? ` · ${winnerName}的词是「${s.winnerWord}」`
-    : '';
+  const gameOver = Boolean(s.gameOver);
+  const rankings = Array.isArray(s.rankings) ? s.rankings : [];
+  const finalOrder = [...s.players].sort((a, b) => (b.score - a.score) || (b.roundPoints - a.roundPoints));
+  const topScore = finalOrder[0]?.score ?? 0;
+  const leaders = topScore > 0 ? finalOrder.filter((player) => player.score === topScore) : [];
+  let kicker;
+  let heading;
+  if (gameOver) {
+    kicker = `全部 ${s.totalRounds} 轮 · 最终排名`;
+    if (topScore <= 0) heading = `全部 ${s.totalRounds} 轮结束，没人得分`;
+    else if (leaders.length > 1) heading = `并列第一：${leaders.map((player) => player.name).join('、')}`;
+    else heading = `冠军：${leaders[0].name}！`;
+  } else {
+    kicker = `第 ${s.round} / ${s.totalRounds} 轮 · 本轮结算`;
+    heading = rankings.length > 0
+      ? `${rankings[0].name} 先猜中，+${rankings[0].points} 分！`
+      : '这一轮没人猜中';
+  }
+  let detailLine;
+  if (gameOver) {
+    detailLine = finalOrder.map((player, index) => `${index + 1}. ${player.name} ${player.score} 分`).join(' · ');
+  } else {
+    const scored = rankings.filter((item) => item.points > 0);
+    detailLine = scored.length > 0
+      ? `本轮得分：${scored.map((item) => `${item.name} +${item.points}`).join(' · ')}`
+      : '这一轮没人猜中，本轮没有得分。';
+  }
   const ownAnswerLine = s.viewer.word
-    ? `你的词是 <strong>「${esc(ownWord)}」</strong>${esc(otherAnswer)}`
-    : '你这一轮刚入座，下一轮就轮到你猜啦。';
-  return `<section class="result-card" aria-label="本轮结果">
+    ? `你的词是 <strong>「${esc(s.viewer.word)}」</strong>`
+    : (gameOver ? '你中途入座，下一局再一起玩。' : '你这一轮刚入座，下一轮就轮到你猜啦。');
+  let actions;
+  if (viewerHost) {
+    actions = `<div class="result-actions">
+      <button type="button" class="btn btn--primary btn--small" data-action="next-round">${gameOver ? '再来一局' : '下一轮'} ${ICONS.arrow}</button>
+      <button type="button" class="btn btn--small" data-action="to-lobby">换词库</button>
+    </div>`;
+  } else {
+    actions = `<div class="result-wait">${gameOver ? '等房主再来一局' : '等房主开下一轮'}</div>`;
+  }
+  return `<section class="result-card${gameOver ? ' result-card--final' : ''}" aria-label="${gameOver ? '本局结果' : '本轮结果'}">
     <div class="result-rosette" aria-hidden="true">${ICONS.rosette}</div>
     <div class="result-copy">
-      <p class="result-kicker">第 ${s.round} 轮 · 答案揭晓</p>
-      <h2>${esc(winnerName)}${won ? ' 猜中啦！' : ' 先猜中了！'}</h2>
+      <p class="result-kicker">${esc(kicker)}</p>
+      <h2>${esc(heading)}</h2>
       <p class="result-answer">${ownAnswerLine}</p>
+      <p class="result-detail">${esc(detailLine)}</p>
     </div>
-    ${viewerHost
-      ? `<div class="result-actions">
-          <button type="button" class="btn btn--primary btn--small" data-action="next-round">下一轮 ${ICONS.arrow}</button>
-          <button type="button" class="btn btn--small" data-action="to-lobby">换词库</button>
-        </div>`
-      : '<div class="result-wait">等房主开下一轮</div>'}
+    ${actions}
   </section>`;
 }
 
 function boardHTML(s) {
   const excluded = new Set(s.viewer.excluded);
   const activeStatus = s.status === 'playing';
-  const inactive = !activeStatus || s.viewer.waiting || s.viewer.solved;
+  const current = s.players.find((player) => player.id === s.turnPlayerId);
+  const canAct = activeStatus && !s.viewer.waiting && !s.viewer.solved && s.viewer.isTurn && s.viewer.guessesRemaining > 0;
+  const inactive = !canAct;
   const remaining = s.words.filter((word) => !excluded.has(word)).length;
-  const hint = !activeStatus
-    ? '这一轮结束啦，等下一轮再继续按'
-    : s.viewer.waiting
-      ? '下一轮开始后就能按灭词板'
-      : '点一下按灭 · 再点一下点亮';
+  let hint;
+  if (!activeStatus) {
+    hint = s.gameOver ? '本局结束啦，等房主再来一局' : '这一轮结束啦，等下一轮再继续按';
+  } else if (s.viewer.waiting) {
+    hint = '下一轮开始后就能按灭词板';
+  } else if (s.viewer.solved) {
+    hint = s.viewer.roundPoints > 0 ? `你已猜中，本轮 +${s.viewer.roundPoints} 分，等其他人继续` : '你已猜中，等其他人继续';
+  } else if (!s.viewer.isTurn) {
+    hint = s.viewer.guessesRemaining <= 0
+      ? '你本轮的猜词机会用完了，只能看别人猜、回答提问'
+      : current ? `现在轮到 ${esc(current.name)}，等 TA 结束回合` : '等别的朋友结束回合';
+  } else {
+    hint = `问完点「跳过」；本轮还能猜 ${s.viewer.guessesRemaining} 次`;
+  }
+  let guessLabel = '我猜到了';
+  if (!activeStatus) guessLabel = s.gameOver ? '本局已结束' : '本轮已结束';
+  else if (s.viewer.waiting) guessLabel = '下一轮加入';
+  else if (s.viewer.solved) guessLabel = '已猜中';
+  else if (s.viewer.guessesRemaining <= 0) guessLabel = '机会用完了';
+  else if (!s.viewer.isTurn) guessLabel = '还没轮到你';
 
   const tiles = s.words.map((word) => {
     const off = excluded.has(word);
+    const length = [...word].length;
+    const textClass = length >= 5 ? 'tile-text tile-text--xlong' : length === 4 ? 'tile-text tile-text--long' : 'tile-text';
     return `<button type="button" class="word-tile${off ? ' is-off' : ''}" data-action="toggle-word" data-word="${esc(word)}" aria-pressed="${off}" aria-label="${esc(word)}，${off ? '已排除，点击点亮' : '亮着，点击排除'}" ${inactive ? 'disabled' : ''}>
       <span class="tile-light" aria-hidden="true"></span>
-      <span class="tile-text">${esc(word)}</span>
+      <span class="${textClass}">${esc(word)}</span>
       <span class="tile-x" aria-hidden="true">×</span>
     </button>`;
   }).join('');
@@ -999,7 +1148,7 @@ function boardHTML(s) {
         <div class="board-title-row"><h2 id="board-title">排除词板</h2><span class="board-count">亮着 ${remaining}/${s.words.length}</span></div>
         <p class="board-hint">${hint}</p>
       </div>
-      <button type="button" class="btn btn--guess guess-btn" data-action="open-guess" ${inactive ? 'disabled' : ''}>${ICONS.spark}<span>我猜到了</span></button>
+      <button type="button" class="btn btn--guess guess-btn" data-action="open-guess" ${inactive ? 'disabled' : ''}>${ICONS.spark}<span>${guessLabel}</span></button>
     </div>
     <div class="word-grid" role="group" aria-label="排除词板，点击可切换排除状态">${tiles}</div>
   </section>`;
@@ -1009,23 +1158,37 @@ function gameContentHTML(s) {
   const players = orderedPlayers(s);
   const count = players.length;
   const pack = s.pack;
-  const metaHint = s.status !== 'playing'
-    ? '本轮已结束'
-    : s.viewer.waiting
-      ? '下一轮加入'
-      : '问问朋友：我是…吗？';
+  const viewer = s.viewer;
+  const current = s.players.find((player) => player.id === s.turnPlayerId);
+  let metaHint;
+  if (s.status !== 'playing') metaHint = s.gameOver ? '本局结束' : '本轮结束';
+  else if (viewer.waiting) metaHint = '下一轮加入';
+  else if (viewer.isTurn) metaHint = '轮到你';
+  else if (current) metaHint = `轮到 ${current.name}`;
+  else metaHint = '等待回合';
+  const skipButton = s.status === 'playing' && viewer.isTurn
+    ? '<button type="button" class="skip-btn" data-action="skip-turn" aria-label="跳过自己的回合"><span>跳过</span><span class="skip-arrow" aria-hidden="true">›</span></button>'
+    : '';
 
   return `<main class="game">
-    <section class="table-zone${count >= 5 ? ' table-zone--dense' : ''}" aria-label="牌桌">
-      <div class="table-meta">
-        <div class="round-pill"><span class="round-icon" aria-hidden="true">${esc(pack.icon)}</span><span>第 ${s.round} 轮</span><i aria-hidden="true"></i><span>${esc(pack.name)}</span></div>
-        <div class="round-hint">${metaHint}</div>
+    <div class="game-layout">
+      ${scoreboardHTML(s)}
+      <div class="game-main">
+        <section class="table-zone${count >= 5 ? ' table-zone--dense' : ''}" aria-label="牌桌">
+          <div class="table-meta">
+            <div class="round-pill"><span class="round-icon" aria-hidden="true">${esc(pack.icon)}</span><span>第 ${s.round}/${s.totalRounds} 轮</span><i aria-hidden="true"></i><span>${esc(pack.name)}</span></div>
+            <div class="turn-area">
+              <div class="round-hint${s.status === 'playing' && viewer.isTurn ? ' round-hint--active' : ''}">${esc(metaHint)}</div>
+              ${skipButton}
+            </div>
+          </div>
+          <div class="seats" data-count="${count}" style="--seat-count:${count}">${players.map((player) => gameSeatHTML(player, s)).join('')}</div>
+        </section>
+        ${s.status === 'finished' ? resultHTML(s) : ''}
+        ${s.status === 'playing' && s.viewer.waiting ? '<div class="waiting-banner" role="status"><strong>你先在边上歇一会</strong><span>这一轮已经开始啦，下一轮就能一起猜。</span></div>' : ''}
+        ${boardHTML(s)}
       </div>
-      <div class="seats" data-count="${count}" style="--seat-count:${count}">${players.map(gameSeatHTML).join('')}</div>
-    </section>
-    ${s.status === 'finished' ? resultHTML(s) : ''}
-    ${s.status === 'playing' && s.viewer.waiting ? '<div class="waiting-banner" role="status"><strong>你先在边上歇一会</strong><span>这一轮已经开始啦，下一轮就能一起猜。</span></div>' : ''}
-    ${boardHTML(s)}
+    </div>
   </main>`;
 }
 
@@ -1064,7 +1227,7 @@ function guessModalHTML(s) {
         <div><p class="sheet-kicker">锁定答案</p><h2 id="sheet-title">你觉得自己是什么？</h2></div>
         <button type="button" class="icon-btn" data-action="close-modal" aria-label="关闭">${ICONS.close}</button>
       </header>
-      <p class="sheet-sub">只从还亮着的词里选一个。猜错了，那张牌会被自动按灭。</p>
+      <p class="sheet-sub">你本轮还剩 ${s.viewer.guessesRemaining} 次猜词机会；每回合只能猜一次，猜错后立即轮到下一位。只从还亮着的词里选一个，猜错的那张会自动按灭。</p>
       ${candidates.length
         ? `<div class="guess-grid" role="group" aria-label="还亮着的词">${chips}</div>`
         : '<div class="empty-note">词板上的牌全被你按灭了。先点亮几张，再回来猜吧。</div>'}
@@ -1179,7 +1342,7 @@ async function roomAction(payload, { scrollTop = false } = {}) {
 }
 
 async function toggleWord(word) {
-  if (!ui.me || !ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting) return;
+  if (!ui.me || !ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting || ui.room.viewer.solved || !ui.room.viewer.isTurn) return;
   try {
     const data = await api(`${API_ROOT}/rooms/${encodeURIComponent(ui.me.roomCode)}/action`, {
       method: 'POST',
@@ -1207,9 +1370,16 @@ async function confirmGuess() {
     ui.modal = null;
     applyState(data.state, { announce: false });
     if (data.correct) {
-      showToast(`猜中啦！答案就是「${word}」`);
+      showToast(`猜中啦！答案就是「${word}」${data.points > 0 ? `，本轮 +${data.points} 分` : ''}`);
     } else {
-      showToast(`不是「${word}」，这张已经帮你按灭了`);
+      const left = data.state.viewer.guessesRemaining;
+      if (data.state.status !== 'playing') {
+        showToast(`不是「${word}」，本轮结束，没人猜中`);
+      } else if (left <= 0) {
+        showToast(`不是「${word}」，两次机会用完了，只能看别人猜、回答提问啦`);
+      } else {
+        showToast(`不是「${word}」，已按灭，你的本轮机会还剩 ${left} 次`);
+      }
     }
   } catch (error) {
     ui.busyGuess = false;
@@ -1217,15 +1387,55 @@ async function confirmGuess() {
       handleGone(error.message || '这个座位已经不在了');
     } else {
       showToast(friendlyError(error));
-      renderOverlay();
+      if (error.code === 'NOT_YOUR_TURN' || error.code === 'NO_GUESSES_LEFT' || error.code === 'ROUND_NOT_PLAYING') {
+        ui.modal = null;
+        renderOverlay();
+      } else {
+        renderOverlay();
+      }
     }
   }
 }
 
 function handlePackSelect(packId) {
   const s = ui.room;
-  if (!s || s.status !== 'lobby' || s.hostId !== s.viewer.id || s.packId === packId) return;
-  roomAction({ type: 'setPack', packId });
+  if (!s || s.status !== 'lobby' || s.hostId !== s.viewer.id) return;
+  const current = Array.isArray(s.packIds) ? s.packIds : [s.packId];
+  if (current.includes(packId)) {
+    if (current.length <= 1) {
+      showToast('至少要保留一个题库');
+      return;
+    }
+    roomAction({ type: 'setPacks', packIds: current.filter((id) => id !== packId) });
+    return;
+  }
+  if (current.length >= s.totalRounds) {
+    showToast(`现在是 ${s.totalRounds} 轮，最多选 ${s.totalRounds} 个题库`);
+    return;
+  }
+  roomAction({ type: 'setPacks', packIds: [...current, packId] });
+}
+
+function handleRoundsSelect(rounds) {
+  const s = ui.room;
+  if (!s || s.status !== 'lobby' || s.hostId !== s.viewer.id) return;
+  const next = Number(rounds);
+  if (!Number.isInteger(next) || next === s.totalRounds) return;
+  const selectedCount = Array.isArray(s.packIds) ? s.packIds.length : 1;
+  if (selectedCount > next) {
+    showToast(`已经选了 ${selectedCount} 个题库，先把题库减到 ${next} 个以内再改轮数`);
+    return;
+  }
+  roomAction({ type: 'setRounds', rounds: next });
+}
+
+async function skipTurn() {
+  const s = ui.room;
+  if (!s || s.status !== 'playing' || !s.viewer.isTurn || ui.roomActionLock) return;
+  const result = await roomAction({ type: 'skip' });
+  if (result?.state?.status === 'playing' && result.state.viewer.isTurn) {
+    showToast('只剩你还有猜词机会，现在还是你的回合');
+  }
 }
 
 // ------------------------------------------------------------------ 点击 / 键盘 / 文件事件
@@ -1250,6 +1460,10 @@ document.addEventListener('click', async (event) => {
       handlePackSelect(target.dataset.pack);
       return;
     }
+    if (action === 'set-rounds') {
+      handleRoundsSelect(target.dataset.rounds);
+      return;
+    }
     if (action === 'start-game') {
       if (target.disabled) return;
       const result = await roomAction({ type: 'start' }, { scrollTop: true });
@@ -1260,8 +1474,13 @@ document.addEventListener('click', async (event) => {
       toggleWord(target.dataset.word);
       return;
     }
+    if (action === 'skip-turn') {
+      if (target.disabled) return;
+      skipTurn();
+      return;
+    }
     if (action === 'open-guess') {
-      if (!ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting) return;
+      if (!ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting || !ui.room.viewer.isTurn || ui.room.viewer.guessesRemaining <= 0) return;
       openModal({ type: 'guess', selected: null });
       return;
     }
@@ -1321,8 +1540,9 @@ document.addEventListener('click', async (event) => {
       return;
     }
     if (action === 'next-round') {
+      const newGame = Boolean(ui.room?.gameOver);
       const result = await roomAction({ type: 'start' }, { scrollTop: true });
-      if (result?.state) showToast('新一轮开始，继续猜吧');
+      if (result?.state) showToast(newGame ? '新的一局开始，分数重新计算' : '新一轮开始，继续猜吧');
       return;
     }
     if (action === 'to-lobby') {

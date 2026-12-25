@@ -299,6 +299,9 @@ test('HTTP 与 SSE：私密视图、实时同步、猜错通知、结算和房�
   assert.equal(wrong.data.state.status, 'playing');
   assert.equal(wrong.data.state.viewer.word, null);
   assert.ok(wrong.data.state.viewer.excluded.includes(anotherWrong));
+  assert.equal(wrong.data.state.turnPlayerId, guestId);
+  assert.equal(wrong.data.state.viewer.isTurn, false);
+  assert.equal(wrong.data.state.viewer.guessesRemaining, 1);
 
   const noticeB = await b.waitFor(
     (e) => e.event === 'notice' && e.json.type === 'wrong' && e.json.word === anotherWrong,
@@ -316,7 +319,33 @@ test('HTTP 与 SSE：私密视图、实时同步、猜错通知、结算和房�
     '猜错的人不应收到给自己的广播 notice',
   );
 
-  // 猜对：本轮结束，本人看到自己的词，其他玩家也看到结算
+  // 不是自己的回合不能再猜；小鹿点“跳过”后轮到阿橘。
+  const anotherWrong2 = playingA.json.words.find(
+    (word) => word !== hostAnswer && word !== tile && word !== anotherWrong && word !== guestAnswer,
+  );
+  const outOfTurn = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: hostId,
+    type: 'guess',
+    word: anotherWrong2,
+  });
+  assert.equal(outOfTurn.status, 409);
+  assert.equal(outOfTurn.data.error.code, 'NOT_YOUR_TURN');
+
+  const fromSkipA = a.events.length;
+  const skipped = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: guestId,
+    type: 'skip',
+  });
+  assert.equal(skipped.status, 200);
+  assert.equal(skipped.data.state.status, 'playing');
+  assert.equal(skipped.data.state.turnPlayerId, hostId);
+  assert.equal(skipped.data.state.viewer.guessesUsed, 0, '跳过不消耗猜词机会');
+  await a.waitFor(
+    (e) => e.event === 'state' && e.json.turnPlayerId === hostId,
+    { from: fromSkipA, label: 'host sees turn after guest skip' },
+  );
+
+  // 猜对：第一名 +2 分，本轮继续；等第二名小鹿猜完才结算。
   const fromCorrectA = a.events.length;
   const fromCorrectB = b.events.length;
   const correct = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
@@ -326,10 +355,39 @@ test('HTTP 与 SSE：私密视图、实时同步、猜错通知、结算和房�
   });
   assert.equal(correct.status, 200);
   assert.equal(correct.data.correct, true);
-  assert.equal(correct.data.state.status, 'finished');
-  assert.equal(correct.data.state.viewer.word, hostAnswer);
-  assert.equal(correct.data.state.winnerId, hostId);
-  assert.equal(correct.data.state.winnerWord, hostAnswer);
+  assert.equal(correct.data.points, 2);
+  assert.equal(correct.data.roundRank, 1);
+  assert.equal(correct.data.state.status, 'playing');
+  assert.equal(correct.data.state.turnPlayerId, guestId);
+  assert.equal(correct.data.state.viewer.word, null, '本轮还没结束时仍不揭晓自己的词');
+  assert.equal(correct.data.state.viewer.word === null, true);
+  assert.equal(correct.data.state.players.find((p) => p.id === hostId).score, 2);
+
+  const solvedNoticeB = await b.waitFor(
+    (e) => e.event === 'notice' && e.json.type === 'solved' && e.json.playerId === hostId,
+    { from: fromCorrectB, label: 'guest solved notice' },
+  );
+  assert.equal(solvedNoticeB.json.points, 2);
+
+  const secondCorrect = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: guestId,
+    type: 'guess',
+    word: guestAnswer,
+  });
+  assert.equal(secondCorrect.status, 200);
+  assert.equal(secondCorrect.data.correct, true);
+  assert.equal(secondCorrect.data.points, 1);
+  assert.equal(secondCorrect.data.roundRank, 2);
+  assert.equal(secondCorrect.data.state.status, 'finished');
+  assert.equal(secondCorrect.data.state.viewer.word, guestAnswer);
+  assert.equal(secondCorrect.data.state.winnerId, hostId);
+  assert.equal(secondCorrect.data.state.rankings.length, 2);
+  assert.deepEqual(
+    secondCorrect.data.state.rankings.map((item) => [item.name, item.points]),
+    [['阿橘', 2], ['小鹿', 1]],
+  );
+  assert.equal(secondCorrect.data.state.players.find((p) => p.id === hostId).score, 2);
+  assert.equal(secondCorrect.data.state.players.find((p) => p.id === guestId).score, 1);
 
   const finishedA = await a.waitFor(
     (e) => e.event === 'state' && e.json.status === 'finished' && e.json.round === 1,
@@ -343,6 +401,7 @@ test('HTTP 与 SSE：私密视图、实时同步、猜错通知、结算和房�
   assert.equal(finishedB.json.viewer.word, guestAnswer);
   assert.equal(finishedB.json.winnerName, '阿橘');
   assert.equal(finishedB.json.players.find((p) => p.id === hostId).word, hostAnswer);
+  assert.equal(finishedB.json.players.find((p) => p.id === guestId).guessesRemaining, 2);
 
   // 房主断线 → 另一位在线玩家在宽限期后接手，并能开下一轮
   const dropFromB = b.events.length;
@@ -443,6 +502,34 @@ test('HTTP 校验、轮询在线和 3 人候场流转', { timeout: 12_000 }, asy
   assert.equal(waitingToggle.status, 409);
   assert.equal(waitingToggle.data.error.code, 'WAITING_PLAYER');
 
+  // 原房主连续两次猜错用完了本轮机会和回合：先猜错 → 二号跳过 → 再猜错。
+  const roundNow = app.store.getRoom(code);
+  const hostWord = roundNow.assignments[hostId];
+  const guestWord = roundNow.assignments[guestId];
+  const hostWrongs = roundNow.words.filter((word) => word !== hostWord).slice(0, 2);
+  const hostWrong1 = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: hostId,
+    type: 'guess',
+    word: hostWrongs[0],
+  });
+  assert.equal(hostWrong1.status, 200);
+  assert.equal(hostWrong1.data.state.turnPlayerId, guestId);
+  const guestSkip = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: guestId,
+    type: 'skip',
+  });
+  assert.equal(guestSkip.status, 200);
+  assert.equal(guestSkip.data.state.turnPlayerId, hostId);
+  const hostWrong2 = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: hostId,
+    type: 'guess',
+    word: hostWrongs[1],
+  });
+  assert.equal(hostWrong2.status, 200);
+  assert.equal(hostWrong2.data.state.turnPlayerId, guestId);
+  assert.equal(hostWrong2.data.state.viewer.guessesRemaining, 0);
+  assert.equal(hostWrong2.data.state.players.find((p) => p.id === hostId).guessesRemaining, 0);
+
   // 纯轮询模式：房主不再轮询、在线 TTL 过期后，仍在轮询的二号接任房主
   await new Promise((resolve) => setTimeout(resolve, 110));
   const poll = await apiCall(base, 'GET', `/api/rooms/${code}?playerId=${guestId}`);
@@ -458,8 +545,8 @@ test('HTTP 校验、轮询在线和 3 人候场流转', { timeout: 12_000 }, asy
   assert.equal(inProgressStart.status, 409);
   assert.equal(inProgressStart.data.error.code, 'ROUND_IN_PROGRESS');
 
-  // 新房东先替这一轮收尾：猜中自己的词
-  const guestAnswer = started.data.state.players.find((p) => p.id === guestId).word;
+  // 新房东先替这一轮收尾：猜中自己的词，+2；原房主已用完机会、三号候场，所以本轮结束。
+  const guestAnswer = guestWord;
   const finishedRound1 = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
     playerId: guestId,
     type: 'guess',
@@ -467,6 +554,7 @@ test('HTTP 校验、轮询在线和 3 人候场流转', { timeout: 12_000 }, asy
   });
   assert.equal(finishedRound1.status, 200);
   assert.equal(finishedRound1.data.correct, true);
+  assert.equal(finishedRound1.data.points, 2);
   assert.equal(finishedRound1.data.state.status, 'finished');
   assert.equal(finishedRound1.data.state.viewer.word, guestAnswer);
 

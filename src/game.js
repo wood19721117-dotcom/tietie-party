@@ -22,6 +22,10 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const MAX_NAME_LENGTH = 12;
 export const MAX_AVATAR_LENGTH = 120_000;
+export const MAX_GUESSES_PER_ROUND = 2;
+export const TOTAL_ROUNDS = 4;
+export const MIN_ROUNDS = 3;
+export const MAX_ROUNDS = 6;
 export const ONLINE_TTL_MS = 20_000;
 export const OFFLINE_ROOM_TTL_MS = 30 * 60 * 1000;
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -93,11 +97,17 @@ export class GameStore {
       hostId: player.id,
       status: LOBBY,
       packId: pack.id,
+      packIds: [pack.id],
+      packBag: [],
+      totalRounds: TOTAL_ROUNDS,
       round: 0,
+      roundPlayerCount: 0,
       players: [player],
       assignments: {},
       words: [],
       roundStartedAt: null,
+      turnOrder: [],
+      turnPlayerId: null,
       result: null,
       rev: 0,
       createdAt: this.now(),
@@ -153,6 +163,13 @@ export class GameStore {
       return { room: null, left, newHostId: null };
     }
 
+    if (room.status === PLAYING) {
+      const wasTheirTurn = room.turnPlayerId === left.id;
+      const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(left.id) : -1;
+      if (turnIndex !== -1) room.turnOrder.splice(turnIndex, 1);
+      if (wasTheirTurn) this.#advanceTurn(room, turnIndex - 1);
+    }
+
     if (room.hostId === left.id) {
       const next =
         room.players.find((player) => !player.waiting && this.isOnline(code, player.id)) ||
@@ -173,12 +190,59 @@ export class GameStore {
   }
 
   setPack(code, playerId, packId) {
-    const room = this.#requireHost(code, playerId);
-    if (room.status !== LOBBY) throw new GameError('NOT_IN_LOBBY', '这一轮开始后就不能换词库啦');
     const pack = getPack(packId);
     if (!pack) throw new GameError('INVALID_PACK', '没有这个主题词库，换一个试试吧');
-    if (room.packId !== pack.id) {
-      room.packId = pack.id;
+    return this.setPacks(code, playerId, [pack.id]);
+  }
+
+  setPacks(code, playerId, packIds) {
+    const room = this.#requireHost(code, playerId);
+    if (room.status !== LOBBY) throw new GameError('NOT_IN_LOBBY', '这一轮开始后就不能换词库啦');
+    if (!Array.isArray(packIds) || packIds.length === 0) {
+      throw new GameError('INVALID_PACK', '至少保留一个题库');
+    }
+    const unique = [];
+    for (const id of packIds) {
+      if (typeof id !== 'string' || !getPack(id)) {
+        throw new GameError('INVALID_PACK', '没有这个主题词库，换一个试试吧');
+      }
+      if (!unique.includes(id)) unique.push(id);
+    }
+    const totalRounds = room.totalRounds || TOTAL_ROUNDS;
+    if (unique.length > totalRounds) {
+      throw new GameError('TOO_MANY_PACKS', `当前是 ${totalRounds} 轮，最多选 ${totalRounds} 个题库`, 409);
+    }
+    const same = Array.isArray(room.packIds)
+      && room.packIds.length === unique.length
+      && unique.every((id, index) => room.packIds[index] === id);
+    if (!same) {
+      room.packIds = unique;
+      room.packId = unique[0];
+      room.packBag = [];
+      this.#touch(room);
+      this.save();
+    }
+    return { room };
+  }
+
+  setRounds(code, playerId, rounds) {
+    const room = this.#requireHost(code, playerId);
+    if (room.status !== LOBBY) throw new GameError('NOT_IN_LOBBY', '这一局开始后就不能改轮数啦');
+    const count = Number(rounds);
+    if (!Number.isInteger(count) || count < MIN_ROUNDS || count > MAX_ROUNDS) {
+      throw new GameError('INVALID_ROUNDS', `轮数只能在 ${MIN_ROUNDS} 到 ${MAX_ROUNDS} 之间选择`);
+    }
+    const selectedCount = (room.packIds?.length || 1);
+    if (selectedCount > count) {
+      throw new GameError(
+        'TOO_MANY_PACKS',
+        `已经选了 ${selectedCount} 个题库，先把题库减到 ${count} 个以内再改轮数`,
+        409,
+      );
+    }
+    if (room.totalRounds !== count) {
+      room.totalRounds = count;
+      room.packBag = [];
       this.#touch(room);
       this.save();
     }
@@ -194,6 +258,8 @@ export class GameStore {
     if (packId !== undefined) {
       const pack = getPack(packId);
       if (!pack) throw new GameError('INVALID_PACK', '没有这个主题词库，换一个试试吧');
+      room.packIds = [pack.id];
+      room.packBag = [];
       room.packId = pack.id;
     }
 
@@ -201,7 +267,39 @@ export class GameStore {
       throw new GameError('NOT_ENOUGH_PLAYERS', '至少需要 2 位玩家才能开局，先把朋友喊进来吧', 409);
     }
 
-    const pack = PACK_MAP.get(room.packId);
+    const selectedPackIds = (Array.isArray(room.packIds) ? room.packIds : [room.packId])
+      .filter((id) => PACK_MAP.has(id));
+    if (selectedPackIds.length === 0) selectedPackIds.push(DEFAULT_PACK_ID);
+    room.packIds = selectedPackIds;
+    const totalRounds = room.totalRounds || TOTAL_ROUNDS;
+    const startingNewGame = room.status === LOBBY
+      || (room.status === FINISHED && room.round >= totalRounds);
+    if (startingNewGame) {
+      room.round = 0;
+      for (const player of room.players) player.score = 0;
+      room.packBag = [];
+    }
+
+    // 随机袋：先把选中的题库洗牌，按轮依次取；用完一轮袋再重新洗牌。
+    // 这样选中的每个题库都会轮到，也不会连续重复同一个题库。
+    if (!Array.isArray(room.packBag)) room.packBag = [];
+    if (room.packBag.length === 0) {
+      const shuffled = shuffle([...room.packIds], this.random);
+      // 跨袋边界也不让同一题库连续出现两次（只选了一个题库时当然只能重复）。
+      if (!startingNewGame && shuffled.length > 1 && shuffled[0] === room.packId) {
+        const swapIndex = shuffled.findIndex((id, index) => index > 0 && id !== room.packId);
+        if (swapIndex > 0) {
+          [shuffled[0], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[0]];
+        }
+      }
+      room.packBag = shuffled;
+    }
+    const nextPackId = room.packBag.shift();
+    const pack = PACK_MAP.get(nextPackId) || PACK_MAP.get(room.packIds[0]) || PACK_MAP.get(DEFAULT_PACK_ID);
+    room.packId = pack.id;
+    // 发牌池与词板排列各自独立洗牌：词板本身随机排列，答案从另一份随机发牌池里取。
+    // 不能直接拿词板的前 N 个位置发牌，否则 2 人局的两个答案会总出现在词板前两位。
+    const answerPool = shuffle([...pack.words], this.random);
     const words = shuffle([...pack.words], this.random);
     const assignments = {};
 
@@ -209,8 +307,11 @@ export class GameStore {
       player.waiting = false;
       player.excluded = new Set();
       player.wrongCount = 0;
+      player.guessesUsed = 0;
+      player.roundPoints = 0;
+      player.roundRank = null;
       player.solvedAt = null;
-      assignments[player.id] = words[index % words.length];
+      assignments[player.id] = answerPool[index % answerPool.length];
     });
 
     room.assignments = assignments;
@@ -219,6 +320,9 @@ export class GameStore {
     room.round += 1;
     room.roundStartedAt = this.now();
     room.result = null;
+    room.turnOrder = room.players.map((player) => player.id);
+    room.turnPlayerId = room.turnOrder[0] ?? null;
+    room.roundPlayerCount = room.turnOrder.length;
     this.#touch(room);
     this.save();
     return { room };
@@ -236,10 +340,20 @@ export class GameStore {
     room.words = [];
     room.roundStartedAt = null;
     room.result = null;
+    room.turnOrder = [];
+    room.turnPlayerId = null;
+    room.round = 0;
+    room.roundPlayerCount = 0;
+    room.packBag = [];
+    room.packId = (Array.isArray(room.packIds) && room.packIds[0]) || room.packId;
     for (const player of room.players) {
       player.waiting = false;
       player.excluded = new Set();
       player.wrongCount = 0;
+      player.guessesUsed = 0;
+      player.roundPoints = 0;
+      player.roundRank = null;
+      player.score = 0;
       player.solvedAt = null;
     }
     this.#touch(room);
@@ -252,6 +366,7 @@ export class GameStore {
   toggleWord(code, playerId, word) {
     const room = this.#requireRoom(code);
     const player = this.#requireActivePlayer(room, playerId);
+    this.#requireTurn(room, player);
     if (!room.words.includes(word)) {
       throw new GameError('INVALID_WORD', '这张牌不在本轮的词板里');
     }
@@ -266,6 +381,10 @@ export class GameStore {
   guessWord(code, playerId, word) {
     const room = this.#requireRoom(code);
     const player = this.#requireActivePlayer(room, playerId);
+    this.#requireTurn(room, player);
+    if ((player.guessesUsed ?? 0) >= MAX_GUESSES_PER_ROUND) {
+      throw new GameError('NO_GUESSES_LEFT', '你本轮的两次猜词机会已经用完了', 409);
+    }
     if (!room.words.includes(word)) {
       throw new GameError('INVALID_WORD', '这张牌不在本轮的词板里');
     }
@@ -275,24 +394,41 @@ export class GameStore {
 
     const answer = room.assignments[player.id];
     if (answer === word) {
+      const alreadySolved = room.players.filter((item) => item.solvedAt !== null).length;
+      const roundRank = alreadySolved + 1;
+      const participantCount = room.roundPlayerCount || room.players.filter((item) => !item.waiting).length;
+      // 按当轮人数递减：第 1 个猜中得 N 分，第 2 个 N-1 分，最后一名 1 分。
+      const points = Math.max(0, participantCount - roundRank + 1);
       player.solvedAt = this.now();
-      room.status = FINISHED;
-      room.result = {
-        winnerId: player.id,
-        winnerName: player.name,
-        winnerWord: word,
-        finishedAt: this.now(),
-      };
+      player.roundRank = roundRank;
+      player.roundPoints = points;
+      player.score = (player.score ?? 0) + points;
+      const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(player.id) : -1;
+      this.#advanceTurn(room, turnIndex);
       this.#touch(room);
       this.save();
-      return { room, correct: true, word };
+      return { room, correct: true, word, points, roundRank };
     }
 
+    player.guessesUsed = (player.guessesUsed ?? 0) + 1;
     player.wrongCount += 1;
     player.excluded.add(word);
+    const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(player.id) : -1;
+    this.#advanceTurn(room, turnIndex);
     this.#touch(room);
     this.save();
     return { room, correct: false, word };
+  }
+
+  skipTurn(code, playerId) {
+    const room = this.#requireRoom(code);
+    const player = this.#requireActivePlayer(room, playerId);
+    this.#requireTurn(room, player);
+    const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(player.id) : -1;
+    this.#advanceTurn(room, turnIndex);
+    this.#touch(room);
+    this.save();
+    return { room };
   }
 
   // ---------------------------------------------------------------- 私密视图
@@ -308,21 +444,36 @@ export class GameStore {
 
     const playing = room.status === PLAYING;
     const finished = room.status === FINISHED;
-    const pack = PACK_MAP.get(room.packId);
+    const selectedPackIds = (Array.isArray(room.packIds) && room.packIds.length
+      ? room.packIds
+      : [room.packId || DEFAULT_PACK_ID]).filter((id) => PACK_MAP.has(id));
+    const packId = PACK_MAP.has(room.packId) ? room.packId : (selectedPackIds[0] || DEFAULT_PACK_ID);
+    const pack = PACK_MAP.get(packId);
+    const totalRounds = room.totalRounds || TOTAL_ROUNDS;
 
     return {
       code: room.code,
       hostId: room.hostId,
       status: room.status,
-      packId: room.packId,
+      packId,
       pack: packSummary(pack),
+      packIds: [...selectedPackIds],
       packs: listPackSummaries(),
       round: room.round,
       words: [...room.words],
       roundStartedAt: room.roundStartedAt,
+      totalRounds,
+      minRounds: MIN_ROUNDS,
+      maxRounds: MAX_ROUNDS,
+      roundPlayerCount: room.roundPlayerCount ?? 0,
+      gameOver: finished && room.round >= totalRounds,
+      turnPlayerId: playing ? room.turnPlayerId : null,
+      maxGuessesPerRound: MAX_GUESSES_PER_ROUND,
       winnerId: room.result?.winnerId ?? null,
       winnerName: room.result?.winnerName ?? null,
       winnerWord: room.result?.winnerWord ?? null,
+      outcome: room.result?.outcome ?? null,
+      rankings: room.result?.rankings ? room.result.rankings.map((item) => ({ ...item })) : [],
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,
       players: room.players.map((player) => ({
@@ -337,6 +488,12 @@ export class GameStore {
         excludedCount: player.excluded.size,
         solved: player.solvedAt !== null,
         wrongCount: player.wrongCount,
+        score: player.score ?? 0,
+        roundPoints: player.roundPoints ?? 0,
+        roundRank: player.roundRank ?? null,
+        guessesUsed: player.guessesUsed ?? 0,
+        guessesRemaining: Math.max(0, MAX_GUESSES_PER_ROUND - (player.guessesUsed ?? 0)),
+        isTurn: playing && room.turnPlayerId === player.id,
         // 关键：只把别人的词放进这个人的客户端。
         word: player.id === viewerId ? null : (room.assignments[player.id] ?? null),
       })),
@@ -346,6 +503,12 @@ export class GameStore {
         waiting: Boolean(viewer.waiting),
         solved: viewer.solvedAt !== null,
         wrongCount: viewer.wrongCount,
+        score: viewer.score ?? 0,
+        roundPoints: viewer.roundPoints ?? 0,
+        roundRank: viewer.roundRank ?? null,
+        guessesUsed: viewer.guessesUsed ?? 0,
+        guessesRemaining: Math.max(0, MAX_GUESSES_PER_ROUND - (viewer.guessesUsed ?? 0)),
+        isTurn: playing && room.turnPlayerId === viewer.id,
         // 只有本轮结束后，才把自己的答案告诉本人。
         word: finished ? (room.assignments[viewer.id] ?? null) : null,
       },
@@ -511,10 +674,37 @@ export class GameStore {
           players: saved.players.map((player) => ({
             ...player,
             excluded: new Set(Array.isArray(player.excluded) ? player.excluded : []),
+            guessesUsed: Number.isInteger(player.guessesUsed) ? player.guessesUsed : 0,
+            score: Number.isFinite(player.score) ? player.score : 0,
+            roundPoints: Number.isFinite(player.roundPoints) ? player.roundPoints : 0,
+            roundRank: player.roundRank ?? null,
           })),
           assignments: saved.assignments || {},
           words: Array.isArray(saved.words) ? saved.words : [],
+          totalRounds: Number.isInteger(saved.totalRounds) ? saved.totalRounds : TOTAL_ROUNDS,
+          round: Number.isInteger(saved.round) ? saved.round : 0,
         };
+        if (room.totalRounds < MIN_ROUNDS || room.totalRounds > MAX_ROUNDS) room.totalRounds = TOTAL_ROUNDS;
+        const loadedPackIds = (Array.isArray(saved.packIds) ? saved.packIds : [])
+          .filter((id) => PACK_MAP.has(id));
+        const fallbackPackId = PACK_MAP.has(saved.packId) ? saved.packId : DEFAULT_PACK_ID;
+        room.packIds = [...new Set(loadedPackIds.length ? loadedPackIds : [fallbackPackId])]
+          .slice(0, room.totalRounds);
+        if (!PACK_MAP.has(room.packId)) room.packId = room.packIds[0];
+        room.packBag = Array.isArray(saved.packBag)
+          ? saved.packBag.filter((id) => room.packIds.includes(id))
+          : [];
+        room.roundPlayerCount = Number.isInteger(saved.roundPlayerCount)
+          ? saved.roundPlayerCount
+          : (Array.isArray(saved.turnOrder) ? saved.turnOrder.length : 0);
+        room.turnOrder = Array.isArray(room.turnOrder) ? room.turnOrder : room.players.map((player) => player.id);
+        room.turnPlayerId = room.turnPlayerId ?? null;
+        if (room.status === PLAYING && !room.turnPlayerId) {
+          room.turnPlayerId = room.turnOrder.find((id) => {
+            const player = room.players.find((item) => item.id === id);
+            return player && !player.waiting && player.solvedAt === null && (player.guessesUsed ?? 0) < MAX_GUESSES_PER_ROUND;
+          }) ?? null;
+        }
         this.rooms.set(room.code, room);
       }
     } catch (error) {
@@ -586,6 +776,59 @@ export class GameStore {
     return player;
   }
 
+  #requireTurn(room, player) {
+    if (room.turnPlayerId !== player.id) {
+      const current = room.players.find((item) => item.id === room.turnPlayerId);
+      throw new GameError(
+        'NOT_YOUR_TURN',
+        current ? `现在轮到 ${current.name}，等 TA 结束回合吧` : '还没轮到你',
+        409,
+      );
+    }
+  }
+
+  /**
+   * 从 startIndex 的下一位开始，找到下一位还没猜中、且还有猜词机会的玩家。
+   * 所有人都猜中或没有机会时，本轮结束。
+   */
+  #advanceTurn(room, startIndex = null) {
+    const order = Array.isArray(room.turnOrder) ? room.turnOrder : [];
+    const from = startIndex ?? order.indexOf(room.turnPlayerId);
+    for (let offset = 1; offset <= order.length; offset += 1) {
+      const index = ((from + offset) % order.length + order.length) % order.length;
+      const next = room.players.find((player) => player.id === order[index]);
+      if (next && !next.waiting && next.solvedAt === null && (next.guessesUsed ?? 0) < MAX_GUESSES_PER_ROUND) {
+        room.turnPlayerId = next.id;
+        return next;
+      }
+    }
+    this.#finishRound(room);
+    return null;
+  }
+
+  #finishRound(room) {
+    const solvers = room.players
+      .filter((player) => player.solvedAt !== null && player.roundRank !== null)
+      .sort((a, b) => a.roundRank - b.roundRank);
+    const first = solvers[0] ?? null;
+    room.status = FINISHED;
+    room.result = {
+      winnerId: first?.id ?? null,
+      winnerName: first?.name ?? null,
+      winnerWord: first ? (room.assignments[first.id] ?? null) : null,
+      outcome: solvers.length > 0 ? 'win' : 'no_winner',
+      rankings: solvers.map((player) => ({
+        playerId: player.id,
+        name: player.name,
+        word: room.assignments[player.id] ?? null,
+        points: player.roundPoints ?? 0,
+        rank: player.roundRank,
+      })),
+      finishedAt: this.now(),
+    };
+    room.turnPlayerId = null;
+  }
+
   #newPlayer(name, avatar) {
     return {
       id: randomBytes(12).toString('base64url'),
@@ -595,6 +838,10 @@ export class GameStore {
       waiting: false,
       excluded: new Set(),
       wrongCount: 0,
+      guessesUsed: 0,
+      score: 0,
+      roundPoints: 0,
+      roundRank: null,
       solvedAt: null,
     };
   }

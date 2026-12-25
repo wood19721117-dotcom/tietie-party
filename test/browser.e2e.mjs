@@ -75,12 +75,28 @@ try {
   await host.screenshot(`${ARTIFACT_DIR}/lobby-mobile-host.png`, { fullPage: true });
   await guest.screenshot(`${ARTIFACT_DIR}/lobby-mobile-guest.png`, { fullPage: true });
 
-  // 房主换主题，客人实时看到
-  const packBefore = await guest.evaluate("document.querySelector('.pack-tile.is-selected .pack-name').innerText");
+  // 开桌设置：轮数和多个题库由房主设置，客人实时看到且不能改。
+  assert.equal(await host.evaluate("document.querySelectorAll('.round-option').length"), 4);
+  assert.equal(await host.evaluate("document.querySelector('.round-option.is-selected').innerText.trim()"), '4 轮');
+  assert.equal(await guest.evaluate("document.querySelectorAll('.round-option:not([disabled])').length"), 0);
+  assert.equal(await host.evaluate("document.querySelectorAll('.pack-tile.is-selected').length"), 1);
+  await host.click('.round-option[data-rounds="3"]');
+  await guest.waitForFunction("document.querySelector('.round-option.is-selected').innerText.includes('3 轮')", { label: 'guest sees round count change' });
+  assert.equal(await host.evaluate("document.querySelectorAll('.round-option.is-selected').length"), 1);
+  await host.click('.round-option[data-rounds="4"]');
+  await guest.waitForFunction("document.querySelector('.round-option.is-selected').innerText.includes('4 轮')", { label: 'guest sees round count restored' });
+
   await host.click('.pack-tile[data-pack="kitchen"]');
-  await guest.waitForFunction("document.querySelector('.pack-tile.is-selected .pack-name').innerText.includes('厨房')", { label: 'guest sees pack change' });
-  assert.notEqual(packBefore, '厨房大乱斗');
+  await host.click('.pack-tile[data-pack="jobs"]');
+  await guest.waitForFunction("document.querySelectorAll('.pack-tile.is-selected').length === 3", { label: 'guest sees multi-pack selection' });
+  assert.equal(await guest.evaluate("document.querySelector('.pack-tile.is-selected .pack-check')?.innerText.trim()"), '✓');
+  // 取消默认的动物题库后仍保留已选的厨房和职业两个题库。
+  await host.click('.pack-tile[data-pack="animals"]');
+  await guest.waitForFunction("document.querySelectorAll('.pack-tile.is-selected').length === 2 && !document.querySelector('.pack-tile[data-pack=\"animals\"]').classList.contains('is-selected')", { label: 'guest sees pack deselected' });
+  assert.equal(await host.evaluate("document.querySelector('.config-label span').innerText.includes('共 4 轮')"), true);
+  assert.equal(await guest.evaluate("document.querySelector('.score-rule').innerText.includes('先猜中 +2')"), true);
   assert.equal(await guest.evaluate("document.querySelectorAll('.pack-tile:not([disabled])').length"), 0, '客人不能改词库');
+  await host.screenshot(`${ARTIFACT_DIR}/lobby-config-mobile-host.png`, { fullPage: true });
 
   // 开局
   await host.click('[data-action="start-game"]');
@@ -90,6 +106,18 @@ try {
 
   assert.equal(await host.evaluate("document.querySelectorAll('.word-tile').length"), 24);
   assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile').length"), 24);
+  assert.equal(await host.evaluate("!!document.querySelector('.seat--self.seat--active')"), true, '房主先手，自己的头像高亮');
+  assert.equal(await guest.evaluate("!!document.querySelector('.seat--self.seat--active')"), false, '客人还没轮到自己');
+  assert.equal(await host.evaluate("document.querySelector('.seat--self .seat-badge--turn')?.innerText.trim()"), '轮到你');
+  assert.equal(await guest.evaluate("document.querySelector('.seat--active:not(.seat--self) .seat-badge--turn')?.innerText.trim()"), '轮到TA');
+  assert.equal(await host.evaluate("document.querySelectorAll('.skip-btn').length"), 1, '只有当前回合玩家看到跳过按钮');
+  assert.equal(await guest.evaluate("document.querySelectorAll('.skip-btn').length"), 0);
+  assert.equal(await host.evaluate("document.querySelectorAll('.word-tile:not([disabled])').length"), 24);
+  assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 24, '没轮到时词板不可操作');
+  assert.equal(await host.evaluate("!!document.querySelector('.scoreboard')"), true, '手机端实时积分榜在牌桌上方');
+  assert.equal(await host.evaluate("document.querySelector('.scoreboard').innerText.includes('第 1 / 4 轮')"), true);
+  assert.equal(await host.evaluate("document.querySelector('.round-hint').innerText"), '轮到你');
+  await waitForText(host, '.board-hint', '本轮还能猜 2 次');
   assert.equal(await host.evaluate("!!document.querySelector('.seat--self .head-card')"), false, '自己的座位没有词卡');
   assert.equal(await guest.evaluate("!!document.querySelector('.seat--self .head-card')"), false, '自己的座位没有词卡');
   const hostAnswer = (await guest.text('.seat:not(.seat--self) .head-card-text')).trim();
@@ -129,6 +157,9 @@ try {
   await host.waitForFunction("document.querySelectorAll('.word-tile.is-off').length === 1", { label: 'exclusion persisted after reload' });
   assert.equal(await host.evaluate("!!document.querySelector('.seat--self .head-card')"), false);
   assert.equal(await host.evaluate("!!document.querySelector('.seat--self .seat-badge--crown')"), true);
+  assert.equal(await host.evaluate("!!document.querySelector('.seat--self.seat--active')"), true, '刷新后仍在自己的回合');
+  assert.equal(await host.evaluate("document.querySelectorAll('.skip-btn').length"), 1);
+  assert.equal(await host.evaluate("document.querySelectorAll('.score-row').length"), 2);
   await guest.waitForFunction("document.querySelectorAll('.seat.is-offline').length === 0", { label: 'host online again after reload' });
   await host.waitForFunction("!!document.querySelector('.seat .avatar--photo img')", { label: 'uploaded avatar persists after reload' });
 
@@ -136,6 +167,7 @@ try {
   await host.click('[data-action="open-guess"]');
   await host.waitForFunction("!!document.querySelector('.guess-sheet')", { label: 'guess sheet open' });
   assert.equal(await host.evaluate("document.querySelectorAll('.guess-chip').length"), 23);
+  await waitForText(host, '.guess-sheet', '本轮还剩 2 次猜词机会');
   await host.screenshot(`${ARTIFACT_DIR}/guess-sheet-mobile.png`);
   await host.click('[data-action="close-modal"]');
   await host.waitForFunction("!document.querySelector('.guess-sheet')", { label: 'guess sheet closed' });
@@ -165,32 +197,82 @@ try {
   );
   await host.screenshot(`${ARTIFACT_DIR}/game-mobile-2p-excluded.png`, { fullPage: true });
 
-  // 猜对：结算，自己的答案这才出现
+  // 猜错后自动轮到小鹿：小鹿头像高亮、出现“跳过”按钮，阿橘的词板锁定。
+  await host.waitForFunction("!document.querySelector('.seat--self.seat--active') && document.querySelectorAll('.skip-btn').length === 0", { label: 'host turn passed to guest' });
+  await guest.waitForFunction("!!document.querySelector('.seat--self.seat--active') && !!document.querySelector('.skip-btn')", { label: 'guest active with skip button' });
+  assert.equal(await host.evaluate("document.querySelector('.round-hint').innerText"), '轮到 小鹿');
+  assert.equal(await guest.evaluate("document.querySelector('.round-hint').innerText"), '轮到你');
+  await waitForText(guest, '.board-hint', '本轮还能猜 2 次');
+  assert.equal(await host.evaluate("document.querySelector('[data-action=\"open-guess\"]').disabled"), true, '不是自己的回合不能猜');
+  assert.equal(await guest.evaluate("document.querySelector('[data-action=\"open-guess\"]').disabled"), false);
+  assert.equal(await host.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 24);
+  await guest.screenshot(`${ARTIFACT_DIR}/turn-guest-mobile.png`, { fullPage: true });
+
+  // 小鹿跳过不消耗机会：回合回到阿橘，阿橘还剩 1 次猜词机会。
+  await guest.click('[data-action="skip-turn"]');
+  await host.waitForFunction("!!document.querySelector('.seat--self.seat--active') && !!document.querySelector('.skip-btn')", { label: 'host active again after guest skip' });
+  await guest.waitForFunction("!document.querySelector('.seat--self.seat--active') && document.querySelectorAll('.skip-btn').length === 0", { label: 'guest turn ended' });
+  assert.equal(await host.evaluate("document.querySelector('.round-hint').innerText"), '轮到你');
+  await waitForText(host, '.board-hint', '本轮还能猜 1 次');
+  assert.equal(await host.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 0);
+  assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 24);
+  await waitForText(host, '.scoreboard', '第 1 / 4 轮');
+
+  // 阿橘第二次猜词猜中：+2 分，立即上积分榜；本轮继续，等小鹿也猜。
   await host.click('[data-action="open-guess"]');
   await host.waitForFunction("!!document.querySelector('.guess-sheet')");
   const answerIndex = await host.evaluate(`[...document.querySelectorAll('.guess-chip')].findIndex((el) => el.innerText.trim() === ${JSON.stringify(hostAnswer)})`);
   assert.ok(answerIndex >= 0);
   await host.click(`.guess-chip[data-index="${answerIndex}"]`);
   await host.click('[data-action="confirm-guess"]');
+  await host.waitForFunction("!!document.querySelector('.seat--self .seat-badge--solved')", { label: 'host solved badge' });
+  await guest.waitForFunction("!!document.querySelector('.seat--self.seat--active')", { label: 'guest turn after host solved' });
+  assert.equal(await host.evaluate("!!document.querySelector('.result-card')"), false, '有人先猜中后本轮不立刻结束');
+  await waitForText(host, '.scoreboard', '2');
+  assert.equal(await host.evaluate("document.querySelector('.score-row--leader .score-points').innerText.replace(/\\s/g, '')"), '2分+2');
+  assert.equal(await guest.evaluate("document.querySelector('.score-row--leader .score-name').innerText.includes('阿橘')"), true);
+  assert.equal(await host.evaluate("!!document.querySelector('.board--inactive')"), true);
+  assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 0);
+  await waitForText(guest, '#toast-root', '阿橘 猜中');
+  await host.screenshot(`${ARTIFACT_DIR}/game-mobile-first-solved.png`, { fullPage: true });
+
+  // 小鹿第二个猜中 +1 分：本轮结算，双方都看到自己的词和本轮得分。
+  await guest.click('[data-action="open-guess"]');
+  await guest.waitForFunction("!!document.querySelector('.guess-sheet')");
+  const guestAnswerIndex = await guest.evaluate(`[...document.querySelectorAll('.guess-chip')].findIndex((el) => el.innerText.trim() === ${JSON.stringify(guestAnswer)})`);
+  assert.ok(guestAnswerIndex >= 0);
+  await guest.click(`.guess-chip[data-index="${guestAnswerIndex}"]`);
+  await guest.click('[data-action="confirm-guess"]');
   await host.waitForFunction("!!document.querySelector('.result-card')", { label: 'host result card' });
-  await waitForText(host, '.result-card', '猜中啦');
-  await waitForText(host, '.result-card', hostAnswer);
   await guest.waitForFunction("!!document.querySelector('.result-card')", { label: 'guest result card' });
-  await waitForText(guest, '.result-card', '阿橘 先猜中了');
+  await waitForText(host, '.result-card', '阿橘 先猜中，+2 分！');
+  await waitForText(host, '.result-card', '本轮得分：阿橘 +2 · 小鹿 +1');
+  await waitForText(host, '.result-card', hostAnswer);
+  await waitForText(guest, '.result-card', '阿橘 先猜中，+2 分！');
+  await waitForText(guest, '.result-card', '本轮得分：阿橘 +2 · 小鹿 +1');
   await waitForText(guest, '.result-card', guestAnswer);
   assert.equal(await host.evaluate("!!document.querySelector('.result-card .result-actions')"), true);
   assert.equal(await guest.evaluate("!!document.querySelector('.result-card .result-wait')"), true);
   assert.equal(await host.evaluate("!!document.querySelector('.board--inactive')"), true);
+  assert.equal(await guest.evaluate("!!document.querySelector('.board--inactive')"), true);
   assert.equal(await host.evaluate("document.querySelectorAll('.word-tile:not([disabled])').length"), 0);
+  assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile:not([disabled])').length"), 0);
+  assert.equal(await host.evaluate("[...document.querySelectorAll('.score-row')].map((row) => row.querySelector('.score-points').innerText.replace(/\\s/g, '')).join(',')"), '2分,1分');
+  assert.equal(await guest.evaluate("[...document.querySelectorAll('.score-row')].map((row) => row.querySelector('.score-name').innerText.replace(/\\s/g, '')).join(',')"), '阿橘,小鹿你');
   await host.screenshot(`${ARTIFACT_DIR}/result-mobile-host.png`, { fullPage: true });
   await guest.screenshot(`${ARTIFACT_DIR}/result-mobile-guest.png`, { fullPage: true });
 
-  // 下一轮：词板重置，自己的词重新隐藏
+  // 下一轮：轮到房主，词板和机会重置；累计分数保留。
   await host.click('[data-action="next-round"]');
   await host.waitForFunction("document.querySelectorAll('.word-tile.is-off').length === 0 && !document.querySelector('.result-card')", { label: 'host next round' });
   await guest.waitForFunction("document.querySelectorAll('.word-tile.is-off').length === 0 && !document.querySelector('.result-card')", { label: 'guest next round' });
+  await host.waitForFunction("!!document.querySelector('.seat--self.seat--active')", { label: 'host starts next round' });
+  assert.equal(await host.evaluate("document.querySelector('.round-hint').innerText"), '轮到你');
   assert.equal(await host.evaluate("document.querySelectorAll('.word-tile').length"), 24);
-  await host.waitForFunction("!document.querySelector('.word-tile[disabled]')", { label: 'board active again' });
+  assert.equal(await host.evaluate("document.querySelectorAll('.word-tile:not([disabled])').length"), 24);
+  assert.equal(await guest.evaluate("document.querySelectorAll('.word-tile[disabled]').length"), 24);
+  assert.equal(await host.evaluate("document.querySelector('.scoreboard').innerText.includes('第 2 / 4 轮')"), true);
+  assert.equal(await host.evaluate("[...document.querySelectorAll('.score-row')].map((row) => row.querySelector('.score-points').innerText.replace(/\\s/g, '')).join(',')"), '2分,1分');
   assert.equal(await host.evaluate("!!document.querySelector('.seat--self .head-card')"), false);
 
   // 邀请弹层：链接里带房间码

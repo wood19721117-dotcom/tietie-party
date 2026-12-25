@@ -439,6 +439,19 @@ export function createTietieServer({
         sendJson(res, 200, { state: store.getStateFor(room.code, playerId) });
         return;
       }
+      case 'setPacks': {
+        const packIds = Array.isArray(body.packIds) ? body.packIds : [];
+        const { room } = store.setPacks(code, playerId, packIds);
+        broadcastRoom(room.code);
+        sendJson(res, 200, { state: store.getStateFor(room.code, playerId) });
+        return;
+      }
+      case 'setRounds': {
+        const { room } = store.setRounds(code, playerId, body.rounds);
+        broadcastRoom(room.code);
+        sendJson(res, 200, { state: store.getStateFor(room.code, playerId) });
+        return;
+      }
       case 'start': {
         const { room } = store.startRound(code, playerId, {
           packId: bodyString(body, 'packId') || undefined,
@@ -460,11 +473,30 @@ export function createTietieServer({
         sendJson(res, 200, { state: store.getStateFor(room.code, playerId), excluded });
         return;
       }
+      case 'skip': {
+        const { room } = store.skipTurn(code, playerId);
+        broadcastRoom(room.code);
+        sendJson(res, 200, { state: store.getStateFor(room.code, playerId) });
+        return;
+      }
       case 'guess': {
         const word = bodyString(body, 'word');
-        const { room, correct } = store.guessWord(code, playerId, word);
-        if (!correct) {
-          const player = room.players.find((item) => item.id === playerId);
+        const { room, correct, points = 0, roundRank = null } = store.guessWord(code, playerId, word);
+        const player = room.players.find((item) => item.id === playerId);
+        if (correct) {
+          broadcastNotice(
+            room.code,
+            {
+              type: 'solved',
+              playerId,
+              name: player?.name || '有人',
+              word,
+              points,
+              roundRank,
+            },
+            playerId,
+          );
+        } else {
           broadcastNotice(
             room.code,
             {
@@ -479,6 +511,8 @@ export function createTietieServer({
         broadcastRoom(room.code);
         sendJson(res, 200, {
           correct,
+          points,
+          roundRank,
           state: store.getStateFor(room.code, playerId),
         });
         return;

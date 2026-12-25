@@ -132,28 +132,35 @@ const joined = await api(`/api/rooms/${code}/join`, {
 const guestId = joined.playerId;
 console.log('✓ 第二位玩家通过接口入座成功');
 
-const sseState = await readFirstSseState(`/api/events?room=${code}&playerId=${hostId}`);
-assert.equal(sseState.code, code);
-assert.equal(sseState.status, 'lobby');
-assert.equal(sseState.players.length, 2);
-console.log('✓ SSE 实时连接正常，收到房间状态广播');
-
-// 3. 开局、私密视图、按灭、猜错、猜中
+// 3. 开局、私密视图、回合限制、跳过、两次机会和 2/1 计分
 const started = await api(`/api/rooms/${code}/action`, {
   method: 'POST',
   body: { playerId: hostId, type: 'start' },
 });
 assert.equal(started.state.status, 'playing');
 assert.equal(started.state.words.length, 24);
+assert.equal(started.state.totalRounds, 4);
+assert.equal(started.state.turnPlayerId, hostId);
+assert.equal(started.state.viewer.isTurn, true);
 assert.equal(started.state.players.find((player) => player.id === hostId).word, null);
 assert.equal(started.state.viewer.word, null);
-console.log('✓ 开局成功，自己的词在自己视角里为 null');
+console.log('✓ 开局成功：4 轮积分赛，房主先手，头像回合与私密视图正常');
 
 const guestView = await api(`/api/rooms/${code}?playerId=${guestId}`);
 const hostWord = guestView.state.players.find((player) => player.id === hostId).word;
 const guestWordAsSeenByHost = started.state.players.find((player) => player.id === guestId).word;
 assert.ok(hostWord && guestWordAsSeenByHost && hostWord !== guestWordAsSeenByHost);
+assert.equal(guestView.state.viewer.isTurn, false);
+assert.equal(guestView.state.viewer.guessesRemaining, 2);
 console.log('✓ 双方都能看到对方的词');
+
+const guestTooEarly = await request(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'toggle', word: started.state.words[0] },
+});
+assert.equal(guestTooEarly.response.status, 409);
+assert.equal(guestTooEarly.data.error.code, 'NOT_YOUR_TURN');
+console.log('✓ 非当前回合玩家不能操作词板');
 
 const wrongWord = started.state.words.find((word) => word !== hostWord);
 const toggledOff = await api(`/api/rooms/${code}/action`, {
@@ -170,7 +177,9 @@ assert.equal(toggledOn.excluded, false);
 assert.ok(!toggledOn.state.viewer.excluded.includes(wrongWord));
 console.log('✓ 词板按灭后能重新点亮');
 
-const secondWrong = started.state.words.find((word) => word !== hostWord && word !== wrongWord);
+const secondWrong = started.state.words.find(
+  (word) => word !== hostWord && word !== guestWordAsSeenByHost && word !== wrongWord,
+);
 const wrongGuess = await api(`/api/rooms/${code}/action`, {
   method: 'POST',
   body: { playerId: hostId, type: 'guess', word: secondWrong },
@@ -178,17 +187,78 @@ const wrongGuess = await api(`/api/rooms/${code}/action`, {
 assert.equal(wrongGuess.correct, false);
 assert.equal(wrongGuess.state.status, 'playing');
 assert.ok(wrongGuess.state.viewer.excluded.includes(secondWrong));
-console.log('✓ 猜错会自动按灭，本轮继续');
+assert.equal(wrongGuess.state.turnPlayerId, guestId, '猜错后自动轮到下一位');
+assert.equal(wrongGuess.state.viewer.guessesRemaining, 1, '第一次猜错后剩 1 次机会');
+assert.equal(wrongGuess.state.viewer.isTurn, false);
+console.log('✓ 猜错会自动按灭并轮到下一位，本轮还剩 1 次机会');
+
+const hostOutOfTurn = await request(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'guess', word: secondWrong },
+});
+assert.equal(hostOutOfTurn.response.status, 409);
+assert.equal(hostOutOfTurn.data.error.code, 'NOT_YOUR_TURN');
+
+const skipped = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'skip' },
+});
+assert.equal(skipped.state.status, 'playing');
+assert.equal(skipped.state.turnPlayerId, hostId);
+assert.equal(skipped.state.viewer.guessesUsed, 0);
+console.log('✓ 跳过自己的回合不会消耗猜词机会，自动轮到下一位');
 
 const correctGuess = await api(`/api/rooms/${code}/action`, {
   method: 'POST',
   body: { playerId: hostId, type: 'guess', word: hostWord },
 });
 assert.equal(correctGuess.correct, true);
-assert.equal(correctGuess.state.status, 'finished');
-assert.equal(correctGuess.state.viewer.word, hostWord);
-assert.equal(correctGuess.state.winnerName, '上线验收-甲');
-console.log('✓ 猜中后结算，自己的词才揭晓');
+assert.equal(correctGuess.points, 2);
+assert.equal(correctGuess.roundRank, 1);
+assert.equal(correctGuess.state.status, 'playing', '先猜中后，本轮要继续等其他玩家');
+assert.equal(correctGuess.state.turnPlayerId, guestId);
+assert.equal(correctGuess.state.viewer.word, null, '本轮未结束时不揭晓自己的词');
+assert.equal(correctGuess.state.players.find((player) => player.id === hostId).score, 2);
+console.log('✓ 第一个猜中 +2 分，积分榜实时更新，本轮继续');
+
+const guestGuess = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'guess', word: guestWordAsSeenByHost },
+});
+assert.equal(guestGuess.correct, true);
+assert.equal(guestGuess.points, 1);
+assert.equal(guestGuess.roundRank, 2);
+assert.equal(guestGuess.state.status, 'finished');
+assert.equal(guestGuess.state.viewer.word, guestWordAsSeenByHost);
+assert.equal(guestGuess.state.winnerName, '上线验收-甲');
+assert.equal(guestGuess.state.gameOver, false);
+assert.deepEqual(
+  guestGuess.state.rankings.map((item) => [item.name, item.points]),
+  [['上线验收-甲', 2], ['上线验收-乙', 1]],
+);
+assert.equal(guestGuess.state.players.find((player) => player.id === guestId).score, 1);
+console.log('✓ 第二个猜中 +1 分；本轮结算才揭晓自己的词');
+
+const round2 = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: hostId, type: 'start' },
+});
+assert.equal(round2.state.status, 'playing');
+assert.equal(round2.state.round, 2);
+assert.equal(round2.state.turnPlayerId, hostId);
+assert.equal(round2.state.viewer.guessesRemaining, 2);
+assert.equal(round2.state.players.find((player) => player.id === hostId).score, 2);
+assert.equal(round2.state.players.find((player) => player.id === guestId).score, 1);
+console.log('✓ 下一轮机会重置、回合重置，累计分数保留');
+
+// SSE 放到最后快速检查：此处主动取消 SSE 会触发房主宽限期迁移，不影响前面按 hostId 的开局/下一轮。
+const sseState = await readFirstSseState(`/api/events?room=${code}&playerId=${hostId}`);
+assert.equal(sseState.code, code);
+assert.equal(sseState.status, 'playing');
+assert.equal(sseState.players.length, 2);
+assert.equal(sseState.viewer.id, hostId);
+assert.equal(sseState.turnPlayerId, hostId);
+console.log('✓ SSE 实时连接正常，收到房间状态广播');
 
 // 4. 收尾：验收用的两位玩家主动离桌
 await api(`/api/rooms/${code}/action`, {
