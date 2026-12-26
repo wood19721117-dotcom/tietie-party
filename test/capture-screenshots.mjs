@@ -102,7 +102,7 @@ try {
 
   // 5 人大厅（手机）
   {
-    const { code, ids } = await seedRoom(FIVE, 'mix');
+    const { code, ids } = await seedRoom(FIVE, 'beijing');
     const pages = [];
     for (let i = 0; i < FIVE.length; i += 1) {
       const page = await openPlayer(browser, { roomCode: code, playerId: ids[i], player: FIVE[i] });
@@ -118,7 +118,7 @@ try {
 
   // 5 人牌桌：手机 + 桌面 + 猜词弹层 + 结算
   {
-    const { code, ids, hostId } = await seedRoom(FIVE, 'mix');
+    const { code, ids, hostId } = await seedRoom(FIVE, 'beijing');
     await call('POST', `/api/rooms/${code}/action`, { playerId: hostId, type: 'start' });
     const pages = [];
     for (let i = 0; i < FIVE.length; i += 1) {

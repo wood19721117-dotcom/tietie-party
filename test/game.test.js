@@ -448,8 +448,8 @@ test('开桌前可设置 3–6 轮和多选题库；只有房主能改，题库�
     (error) => error.code === 'INVALID_PACK',
   );
 
-  store.setPacks(code, host.id, ['animals', 'kitchen', 'mix']);
-  assert.deepEqual(store.getStateFor(code, guest.id).packIds, ['animals', 'kitchen', 'mix']);
+  store.setPacks(code, host.id, ['animals', 'kitchen', 'beijing']);
+  assert.deepEqual(store.getStateFor(code, guest.id).packIds, ['animals', 'kitchen', 'beijing']);
   assert.equal(store.getStateFor(code, guest.id).packId, 'animals');
 
   // 已选 3 个题库时不能缩减到 2 轮；先减题库或保持足够轮数。
@@ -460,14 +460,14 @@ test('开桌前可设置 3–6 轮和多选题库；只有房主能改，题库�
   store.setRounds(code, host.id, 3);
   assert.equal(store.getStateFor(code, guest.id).totalRounds, 3);
   assert.throws(
-    () => store.setPacks(code, host.id, ['animals', 'kitchen', 'mix', 'campus']),
+    () => store.setPacks(code, host.id, ['animals', 'kitchen', 'beijing', 'campus']),
     (error) => error.code === 'TOO_MANY_PACKS',
   );
-  store.setPacks(code, host.id, ['kitchen', 'mix']);
+  store.setPacks(code, host.id, ['kitchen', 'beijing']);
   assert.equal(store.getStateFor(code, host.id).packId, 'kitchen');
   store.setRounds(code, host.id, 6);
   assert.equal(room.totalRounds, 6);
-  store.setPacks(code, host.id, ['animals', 'kitchen', 'jobs', 'places', 'campus', 'mix']);
+  store.setPacks(code, host.id, ['animals', 'kitchen', 'jobs', 'places', 'campus', 'beijing']);
   assert.equal(store.getStateFor(code, host.id).packIds.length, 6);
   assert.throws(
     () => store.setRounds(code, host.id, 5),
@@ -489,7 +489,7 @@ test('开桌前可设置 3–6 轮和多选题库；只有房主能改，题库�
 test('多题库：每轮先随机抽题库再随机抽词，选中题库每个都会轮到且不会连续重复', () => {
   const { store, code, host, guest, room } = setup();
   store.setRounds(code, host.id, 4);
-  store.setPacks(code, host.id, ['kitchen', 'mix']);
+  store.setPacks(code, host.id, ['kitchen', 'beijing']);
 
   function playRoundWithBothCorrect() {
     const hostAnswer = room.assignments[host.id];
@@ -511,7 +511,7 @@ test('多题库：每轮先随机抽题库再随机抽词，选中题库每个�
     assert.equal(store.getStateFor(code, host.id).pack.id, room.packId);
     playRoundWithBothCorrect();
   }
-  assert.deepEqual(picked.slice().sort(), ['kitchen', 'kitchen', 'mix', 'mix']);
+  assert.deepEqual(picked.slice().sort(), ['beijing', 'beijing', 'kitchen', 'kitchen']);
   for (let index = 1; index < picked.length; index += 1) {
     assert.notEqual(picked[index], picked[index - 1], '两个题库跨袋边界也不会连续重复同一个');
   }
@@ -524,12 +524,12 @@ test('多题库：每轮先随机抽题库再随机抽词，选中题库每个�
   assert.equal(room.round, 1);
   assert.equal(room.players[0].score, 0);
   assert.equal(room.players[1].score, 0);
-  assert.deepEqual(store.getStateFor(code, guest.id).packIds, ['kitchen', 'mix']);
+  assert.deepEqual(store.getStateFor(code, guest.id).packIds, ['kitchen', 'beijing']);
 
   // 6 个题库、6 轮时，前 6 轮恰好各抽到一次（随机排列）。
   const second = setup();
   second.store.setRounds(second.code, second.host.id, 6);
-  second.store.setPacks(second.code, second.host.id, ['animals', 'kitchen', 'jobs', 'places', 'campus', 'mix']);
+  second.store.setPacks(second.code, second.host.id, ['animals', 'kitchen', 'jobs', 'places', 'campus', 'beijing']);
   const sixPicked = [];
   for (let round = 1; round <= 6; round += 1) {
     second.store.startRound(second.code, second.host.id);

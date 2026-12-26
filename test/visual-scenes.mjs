@@ -22,7 +22,7 @@ async function call(method, path, body) {
   return data;
 }
 
-async function seedRoom(players, packId = 'mix') {
+async function seedRoom(players, packId = 'beijing') {
   const created = await call('POST', '/api/rooms', {
     name: players[0].name,
     avatar: `preset:${players[0].avatar}`,
@@ -104,7 +104,7 @@ const pages = [];
 try {
   // ------------------------------------------------------------ 5 人大厅（手机）
   {
-    const { code, ids } = await seedRoom(FIVE, 'mix');
+    const { code, ids } = await seedRoom(FIVE, 'beijing');
     const roomPages = [];
     for (let i = 0; i < FIVE.length; i += 1) {
       const page = await openPlayer(browser, { roomCode: code, playerId: ids[i], player: FIVE[i] });
@@ -128,7 +128,7 @@ try {
 
   // ------------------------------------------------------------ 5 人牌桌
   {
-    const { code, ids, hostId } = await seedRoom(FIVE, 'mix');
+    const { code, ids, hostId } = await seedRoom(FIVE, 'beijing');
     await call('POST', `/api/rooms/${code}/action`, { playerId: hostId, type: 'start' });
     const roomPages = [];
     for (let i = 0; i < FIVE.length; i += 1) {
