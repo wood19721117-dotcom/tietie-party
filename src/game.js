@@ -45,6 +45,17 @@ export class GameError extends Error {
   }
 }
 
+/**
+ * 这一轮还在猜的人：没有候场、还没猜中、并且还有猜词机会。
+ * 最后收尾规则、顺延回合和旧存档兜底都用同一个判断，避免口径不一致。
+ */
+function isStillGuessing(player) {
+  return Boolean(player)
+    && !player.waiting
+    && player.solvedAt === null
+    && (player.guessesUsed ?? 0) < MAX_GUESSES_PER_ROUND;
+}
+
 export class GameStore {
   /**
    * @param {object} [options]
@@ -86,12 +97,12 @@ export class GameStore {
 
   // ---------------------------------------------------------------- 房间生命周期
 
-  createRoom({ name, avatar, packId = DEFAULT_PACK_ID } = {}) {
+  createRoom({ name, avatar, packId = DEFAULT_PACK_ID, clientId } = {}) {
     const pack = getPack(packId);
     if (!pack) throw new GameError('INVALID_PACK', '没有这个主题词库，换一个试试吧');
 
     const clean = cleanPlayerFields({ name, avatar });
-    const player = this.#newPlayer(clean.name, clean.avatar);
+    const player = this.#newPlayer(clean.name, clean.avatar, cleanClientId(clientId));
     const room = {
       code: this.#newRoomCode(),
       hostId: player.id,
@@ -120,24 +131,48 @@ export class GameStore {
     return { room, player };
   }
 
-  joinRoom(code, { name, avatar, playerId } = {}) {
+  joinRoom(code, { name, avatar, playerId, clientId } = {}) {
     const room = this.#requireRoom(code);
+    const cleanClient = cleanClientId(clientId);
 
     if (playerId) {
       const existing = room.players.find((player) => player.id === playerId);
-      if (!existing) {
-        throw new GameError('PLAYER_NOT_FOUND', '原来的座位已经收起来了，重新入座吧', 404);
+      if (existing) {
+        // 升级前入座的老玩家没有 clientId：带着会话回来时补绑，之后重试也能靠它找回同一个座位。
+        if (cleanClient && !existing.clientId) {
+          existing.clientId = cleanClient;
+        }
+        this.#touch(room);
+        this.save();
+        return { room, player: existing, resumed: true };
       }
-      this.#touch(room);
-      this.save();
-      return { room, player: existing, resumed: true };
+      // 会话里的 playerId 过期时，如果同一浏览器在这个房间还有座位，也按 clientId 接回去。
+      if (cleanClient) {
+        const byClient = room.players.find((player) => player.clientId === cleanClient);
+        if (byClient) {
+          this.#touch(room);
+          this.save();
+          return { room, player: byClient, resumed: true };
+        }
+      }
+      throw new GameError('PLAYER_NOT_FOUND', '原来的座位已经收起来了，重新入座吧', 404);
+    }
+
+    // 幂等入座：同一浏览器重试、响应丢失后重发，或只丢了 session 时，都按 clientId 接回原座位。
+    if (cleanClient) {
+      const existing = room.players.find((player) => player.clientId === cleanClient);
+      if (existing) {
+        this.#touch(room);
+        this.save();
+        return { room, player: existing, resumed: true };
+      }
     }
 
     const clean = cleanPlayerFields({ name, avatar });
     if (room.players.length >= MAX_PLAYERS) {
       throw new GameError('ROOM_FULL', '这一桌已经坐满 8 个人啦，换一桌吧', 409);
     }
-    const player = this.#newPlayer(clean.name, clean.avatar);
+    const player = this.#newPlayer(clean.name, clean.avatar, cleanClient);
     // 只要不是在大厅入座（进行中 / 刚结束），都先候场，等下一轮一起拿词。
     player.waiting = room.status !== LOBBY;
     room.players.push(player);
@@ -366,7 +401,11 @@ export class GameStore {
   toggleWord(code, playerId, word) {
     const room = this.#requireRoom(code);
     const player = this.#requireActivePlayer(room, playerId);
-    this.#requireTurn(room, player);
+    // 划词是给自己做排除记录，不再要求轮到本人：本轮还在猜的人随时都能划。
+    // 已猜中 / 候场的人由 #requireActivePlayer 拒绝；机会用完的人在这里拒绝。
+    if ((player.guessesUsed ?? 0) >= MAX_GUESSES_PER_ROUND) {
+      throw new GameError('NO_GUESSES_LEFT', '你本轮的两次猜词机会已经用完了', 409);
+    }
     if (!room.words.includes(word)) {
       throw new GameError('INVALID_WORD', '这张牌不在本轮的词板里');
     }
@@ -385,6 +424,8 @@ export class GameStore {
     if ((player.guessesUsed ?? 0) >= MAX_GUESSES_PER_ROUND) {
       throw new GameError('NO_GUESSES_LEFT', '你本轮的两次猜词机会已经用完了', 409);
     }
+    // 只剩最后一个人还有机会时，不管他原本剩 1 次还是 2 次，都只能再猜这一次。
+    const lastChance = this.#isLastChance(room, player.id);
     if (!room.words.includes(word)) {
       throw new GameError('INVALID_WORD', '这张牌不在本轮的词板里');
     }
@@ -410,7 +451,8 @@ export class GameStore {
       return { room, correct: true, word, points, roundRank };
     }
 
-    player.guessesUsed = (player.guessesUsed ?? 0) + 1;
+    // 最后一次机会猜错：直接算用完，本轮到此为止（不会再轮回来给他猜第二次）。
+    player.guessesUsed = lastChance ? MAX_GUESSES_PER_ROUND : (player.guessesUsed ?? 0) + 1;
     player.wrongCount += 1;
     player.excluded.add(word);
     const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(player.id) : -1;
@@ -424,6 +466,9 @@ export class GameStore {
     const room = this.#requireRoom(code);
     const player = this.#requireActivePlayer(room, playerId);
     this.#requireTurn(room, player);
+    if (this.#isLastChance(room, player.id)) {
+      throw new GameError('LAST_CHANCE', '这是你的最后一次机会了，问完只能猜一次，不能再跳过', 409);
+    }
     const turnIndex = Array.isArray(room.turnOrder) ? room.turnOrder.indexOf(player.id) : -1;
     this.#advanceTurn(room, turnIndex);
     this.#touch(room);
@@ -444,6 +489,9 @@ export class GameStore {
 
     const playing = room.status === PLAYING;
     const finished = room.status === FINISHED;
+    // 只剩一个还在猜的人时，他进入“最后一次机会”：不管原本剩几次，都只算 1 次。
+    const stillGuessing = playing ? room.players.filter(isStillGuessing) : [];
+    const lastChancePlayerId = stillGuessing.length === 1 ? stillGuessing[0].id : null;
     const selectedPackIds = (Array.isArray(room.packIds) && room.packIds.length
       ? room.packIds
       : [room.packId || DEFAULT_PACK_ID]).filter((id) => PACK_MAP.has(id));
@@ -468,6 +516,7 @@ export class GameStore {
       roundPlayerCount: room.roundPlayerCount ?? 0,
       gameOver: finished && room.round >= totalRounds,
       turnPlayerId: playing ? room.turnPlayerId : null,
+      lastChancePlayerId,
       maxGuessesPerRound: MAX_GUESSES_PER_ROUND,
       winnerId: room.result?.winnerId ?? null,
       winnerName: room.result?.winnerName ?? null,
@@ -492,7 +541,8 @@ export class GameStore {
         roundPoints: player.roundPoints ?? 0,
         roundRank: player.roundRank ?? null,
         guessesUsed: player.guessesUsed ?? 0,
-        guessesRemaining: Math.max(0, MAX_GUESSES_PER_ROUND - (player.guessesUsed ?? 0)),
+        guessesRemaining: lastChancePlayerId === player.id ? 1 : Math.max(0, MAX_GUESSES_PER_ROUND - (player.guessesUsed ?? 0)),
+        lastChance: lastChancePlayerId === player.id,
         isTurn: playing && room.turnPlayerId === player.id,
         // 关键：只把别人的词放进这个人的客户端。
         word: player.id === viewerId ? null : (room.assignments[player.id] ?? null),
@@ -507,7 +557,8 @@ export class GameStore {
         roundPoints: viewer.roundPoints ?? 0,
         roundRank: viewer.roundRank ?? null,
         guessesUsed: viewer.guessesUsed ?? 0,
-        guessesRemaining: Math.max(0, MAX_GUESSES_PER_ROUND - (viewer.guessesUsed ?? 0)),
+        guessesRemaining: lastChancePlayerId === viewer.id ? 1 : Math.max(0, MAX_GUESSES_PER_ROUND - (viewer.guessesUsed ?? 0)),
+        lastChance: lastChancePlayerId === viewer.id,
         isTurn: playing && room.turnPlayerId === viewer.id,
         // 只有本轮结束后，才把自己的答案告诉本人。
         word: finished ? (room.assignments[viewer.id] ?? null) : null,
@@ -678,6 +729,7 @@ export class GameStore {
             score: Number.isFinite(player.score) ? player.score : 0,
             roundPoints: Number.isFinite(player.roundPoints) ? player.roundPoints : 0,
             roundRank: player.roundRank ?? null,
+            clientId: cleanClientId(player.clientId) || null,
           })),
           assignments: saved.assignments || {},
           words: Array.isArray(saved.words) ? saved.words : [],
@@ -702,7 +754,7 @@ export class GameStore {
         if (room.status === PLAYING && !room.turnPlayerId) {
           room.turnPlayerId = room.turnOrder.find((id) => {
             const player = room.players.find((item) => item.id === id);
-            return player && !player.waiting && player.solvedAt === null && (player.guessesUsed ?? 0) < MAX_GUESSES_PER_ROUND;
+            return isStillGuessing(player);
           }) ?? null;
         }
         this.rooms.set(room.code, room);
@@ -787,6 +839,13 @@ export class GameStore {
     }
   }
 
+  /** 只剩这一个玩家还在猜（别人都猜中了或用完机会了），就是他的最后一次机会。 */
+  #isLastChance(room, playerId) {
+    if (room.status !== PLAYING) return false;
+    const stillGuessing = room.players.filter(isStillGuessing);
+    return stillGuessing.length === 1 && stillGuessing[0].id === playerId;
+  }
+
   /**
    * 从 startIndex 的下一位开始，找到下一位还没猜中、且还有猜词机会的玩家。
    * 所有人都猜中或没有机会时，本轮结束。
@@ -797,7 +856,7 @@ export class GameStore {
     for (let offset = 1; offset <= order.length; offset += 1) {
       const index = ((from + offset) % order.length + order.length) % order.length;
       const next = room.players.find((player) => player.id === order[index]);
-      if (next && !next.waiting && next.solvedAt === null && (next.guessesUsed ?? 0) < MAX_GUESSES_PER_ROUND) {
+      if (isStillGuessing(next)) {
         room.turnPlayerId = next.id;
         return next;
       }
@@ -829,11 +888,12 @@ export class GameStore {
     room.turnPlayerId = null;
   }
 
-  #newPlayer(name, avatar) {
+  #newPlayer(name, avatar, clientId = '') {
     return {
       id: randomBytes(12).toString('base64url'),
       name,
       avatar,
+      clientId: clientId || null,
       joinedAt: this.now(),
       waiting: false,
       excluded: new Set(),
@@ -898,6 +958,12 @@ export function cleanAvatar(input) {
 
 export function cleanPlayerFields({ name, avatar }) {
   return { name: cleanName(name), avatar: cleanAvatar(avatar) };
+}
+
+/** 浏览器级匿名标识（只用于同一浏览器的幂等入座/找回座位，不参与鉴权，也不下发给其他玩家）。 */
+export function cleanClientId(input) {
+  const value = String(input ?? '').trim();
+  return /^[A-Za-z0-9_-]{12,80}$/.test(value) ? value : '';
 }
 
 export function shuffle(list, random = Math.random) {

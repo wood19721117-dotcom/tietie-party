@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   GameStore,
   cleanAvatar,
+  cleanClientId,
   cleanName,
   normalizeRoomCode,
 } from '../src/game.js';
@@ -67,6 +68,63 @@ test('创建、加入与默认房主', () => {
   assert.equal(hostState.viewer.word, null);
   assert.equal(guestState.viewer.word, null);
   assert.deepEqual(hostState.words, []);
+});
+
+test('重复入座不会产生第二个座位：同 clientId 幂等、playerId 刷新恢复、老座位补绑', () => {
+  const store = new GameStore({ persistPath: null, random: seededRandom(7) });
+  const host = store.createRoom({ name: '阿橘', avatar: 'preset:fox', clientId: 'host-client-123456' });
+  const code = host.room.code;
+  assert.equal(host.player.clientId, 'host-client-123456');
+  const first = store.joinRoom(code, { name: '小鹿', avatar: 'preset:panda', clientId: 'guest-client-123456' });
+  assert.equal(first.resumed, false);
+  assert.equal(first.room.players.length, 2);
+
+  // 模拟“服务端已入座但响应丢了”：浏览器用同一个 clientId 再发一次加入。
+  const retry = store.joinRoom(code, { name: '小鹿', avatar: 'preset:panda', clientId: 'guest-client-123456' });
+  assert.equal(retry.resumed, true);
+  assert.equal(retry.player.id, first.player.id);
+  assert.equal(retry.room.players.length, 2, '重试后仍然是 2 个人，不是 3 个');
+
+  // 模拟刷新：带 session 里的 playerId 和 clientId 回来，还是原座位、原名字/头像。
+  const refreshed = store.joinRoom(code, { playerId: first.player.id, clientId: 'guest-client-123456' });
+  assert.equal(refreshed.resumed, true);
+  assert.equal(refreshed.player.id, first.player.id);
+  assert.equal(refreshed.player.name, '小鹿');
+  assert.equal(refreshed.room.players.length, 2);
+
+  // 即使 session 里的 playerId 过期，凭同一个 clientId 也能找回原座位。
+  const recovered = store.joinRoom(code, { playerId: 'stale-player-id', clientId: 'guest-client-123456' });
+  assert.equal(recovered.resumed, true);
+  assert.equal(recovered.player.id, first.player.id);
+
+  // 换个浏览器（新 clientId）仍是新玩家，不会被误当成同一个人。
+  const other = store.joinRoom(code, { name: '新朋友', avatar: 'preset:cat', clientId: 'other-client-123456' });
+  assert.equal(other.resumed, false);
+  assert.notEqual(other.player.id, first.player.id);
+  assert.equal(other.room.players.length, 3);
+
+  // clientId 只在服务端内部用来找回座位，不能出现在玩家可见的 state 里。
+  const viewerState = store.getStateFor(code, first.player.id);
+  assert.equal(viewerState.players.some((player) => 'clientId' in player), false);
+  assert.equal('clientId' in viewerState.viewer, false);
+
+  // 升级前的老座位没有 clientId：带 playerId 回来时补绑。
+  const legacy = new GameStore({ persistPath: null, random: seededRandom(8) });
+  const oldHost = legacy.createRoom({ name: '旧房主', avatar: 'preset:bear' });
+  assert.equal(oldHost.player.clientId, null);
+  const bound = legacy.joinRoom(oldHost.room.code, { playerId: oldHost.player.id, clientId: 'legacy-client-123456' });
+  assert.equal(bound.resumed, true);
+  assert.equal(bound.player.id, oldHost.player.id);
+  assert.equal(bound.player.clientId, 'legacy-client-123456');
+
+  // 非法 clientId 会被丢弃；没有 playerId/clientId 的老客户端照旧可以新建座位。
+  assert.equal(cleanClientId('short'), '');
+  assert.equal(cleanClientId('bad id with spaces'), '');
+  assert.equal(cleanClientId('legacy-client-123456'), 'legacy-client-123456');
+  const plain = legacy.joinRoom(oldHost.room.code, { name: '老客户端', avatar: 'preset:cat' });
+  assert.equal(plain.resumed, false);
+  assert.equal(plain.player.clientId, null);
+  assert.equal(plain.room.players.length, 2);
 });
 
 test('少于 2 人不能开局，非房主不能开局或换词库', () => {
@@ -186,22 +244,28 @@ test('词板可以按灭，再点一下点亮；只影响自己的排除记录',
   );
 });
 
-test('只有当前回合玩家能按词板和猜词；猜错一次就结束自己的回合', () => {
+test('猜词只属于当前回合玩家；划词不要求轮到本人，猜错一次就结束自己的回合', () => {
   const { store, code, host, guest, room } = setup();
   store.startRound(code, host.id);
   const answer = room.assignments[host.id];
+  const guestAnswer = room.assignments[guest.id];
 
   assert.equal(room.totalRounds, 4);
   assert.equal(room.turnPlayerId, host.id);
   assert.equal(store.getStateFor(code, host.id).viewer.isTurn, true);
   assert.equal(store.getStateFor(code, guest.id).viewer.isTurn, false);
+
+  // 还没轮到的客人也能先划自己的词板：只改自己的排除，不推进回合、不影响房主。
+  const guestOffWord = room.words.find((word) => word !== guestAnswer);
+  const guestOff = store.toggleWord(code, guest.id, guestOffWord);
+  assert.equal(guestOff.excluded, true);
+  assert.deepEqual(store.getStateFor(code, guest.id).viewer.excluded, [guestOffWord]);
+  assert.deepEqual(store.getStateFor(code, host.id).viewer.excluded, []);
+  assert.equal(room.turnPlayerId, host.id);
+  assert.equal(store.getStateFor(code, host.id).viewer.isTurn, true);
   assert.throws(
-    () => store.toggleWord(code, guest.id, room.words[0]),
+    () => store.guessWord(code, guest.id, guestAnswer),
     (error) => error.code === 'NOT_YOUR_TURN' && error.status === 409,
-  );
-  assert.throws(
-    () => store.guessWord(code, guest.id, room.assignments[guest.id]),
-    (error) => error.code === 'NOT_YOUR_TURN',
   );
 
   // 轮到阿橘猜，一次猜错就自动轮到小鹿。
@@ -219,14 +283,78 @@ test('只有当前回合玩家能按词板和猜词；猜错一次就结束自�
     (error) => error.code === 'NOT_YOUR_TURN',
   );
 
+  // 已经轮到别人，阿橘仍能继续划词（不能猜）。
+  const hostOffWord = room.words.find((word) => word !== answer && word !== wrong);
+  const hostOff = store.toggleWord(code, host.id, hostOffWord);
+  assert.equal(hostOff.excluded, true, '别人的回合里也能按灭自己的词板');
+  assert.equal(room.turnPlayerId, guest.id);
+  assert.equal(room.players[0].guessesUsed, 1, '划词不消耗猜词机会');
+  const hostOn = store.toggleWord(code, host.id, hostOffWord);
+  assert.equal(hostOn.excluded, false, '别人的回合里也能再点亮');
+  assert.equal(room.status, 'playing');
+
   // 小鹿跳过不消耗机会，回合转回阿橘；同一张已按灭的牌不能再猜。
   store.skipTurn(code, guest.id);
   assert.equal(room.turnPlayerId, host.id);
   assert.equal(room.players[1].guessesUsed, 0);
   assert.equal(store.getStateFor(code, guest.id).viewer.guessesRemaining, 2);
+  // 跳过之后、还没轮回来时，小鹿仍然可以继续划自己的词板，但不能猜。
+  assert.equal(store.getStateFor(code, guest.id).viewer.isTurn, false);
+  const guestAfterSkip = room.words.find((word) => word !== guestAnswer && word !== guestOffWord);
+  assert.equal(store.toggleWord(code, guest.id, guestAfterSkip).excluded, true);
+  assert.throws(
+    () => store.guessWord(code, guest.id, guestAnswer),
+    (error) => error.code === 'NOT_YOUR_TURN',
+  );
   assert.throws(
     () => store.guessWord(code, host.id, wrong),
     (error) => error.code === 'WORD_EXCLUDED',
+  );
+});
+
+test('猜中或机会用完后词板才锁住：已猜中、机会用完的人不能再划词', () => {
+  // 猜中后：本轮还在等别人，已猜中的人不能再划。
+  const solvedCase = setup();
+  let room = solvedCase.room;
+  solvedCase.store.startRound(solvedCase.code, solvedCase.host.id);
+  solvedCase.store.skipTurn(solvedCase.code, solvedCase.host.id);
+  assert.equal(room.turnPlayerId, solvedCase.guest.id);
+  // 房主（非当前回合、还有机会）依然能划。
+  assert.equal(solvedCase.store.toggleWord(solvedCase.code, solvedCase.host.id, room.words[0]).excluded, true);
+  const guestAnswer = room.assignments[solvedCase.guest.id];
+  const solved = solvedCase.store.guessWord(solvedCase.code, solvedCase.guest.id, guestAnswer);
+  assert.equal(solved.correct, true);
+  assert.equal(room.status, 'playing');
+  assert.equal(solvedCase.store.getStateFor(solvedCase.code, solvedCase.guest.id).viewer.solved, true);
+  assert.throws(
+    () => solvedCase.store.toggleWord(solvedCase.code, solvedCase.guest.id, room.words.find((word) => word !== guestAnswer)),
+    (error) => error.code === 'ALREADY_SOLVED',
+  );
+  assert.equal(solvedCase.store.toggleWord(solvedCase.code, solvedCase.host.id, room.words[1]).excluded, true, '猜中的人锁住后，其他人照常能划');
+
+  // 机会用完：本轮仍在进行，但用完的人不能再划。
+  const exhaustedCase = setup();
+  room = exhaustedCase.room;
+  const third = exhaustedCase.store.joinRoom(exhaustedCase.code, { name: '第三人', avatar: 'preset:cat' });
+  exhaustedCase.store.startRound(exhaustedCase.code, exhaustedCase.host.id);
+  const hostAnswer = room.assignments[exhaustedCase.host.id];
+  const hostWrongs = room.words.filter((word) => word !== hostAnswer).slice(0, 2);
+  exhaustedCase.store.guessWord(exhaustedCase.code, exhaustedCase.host.id, hostWrongs[0]);
+  assert.equal(room.turnPlayerId, exhaustedCase.guest.id);
+  // 别人回合里、还有机会时能划。
+  const hostExtraWord = room.words.find((word) => word !== hostAnswer && !hostWrongs.includes(word));
+  assert.equal(exhaustedCase.store.toggleWord(exhaustedCase.code, exhaustedCase.host.id, hostExtraWord).excluded, true);
+  exhaustedCase.store.skipTurn(exhaustedCase.code, exhaustedCase.guest.id);
+  assert.equal(room.turnPlayerId, third.player.id);
+  exhaustedCase.store.skipTurn(exhaustedCase.code, third.player.id);
+  assert.equal(room.turnPlayerId, exhaustedCase.host.id);
+  exhaustedCase.store.guessWord(exhaustedCase.code, exhaustedCase.host.id, hostWrongs[1]);
+  assert.equal(room.players.find((player) => player.id === exhaustedCase.host.id).guessesUsed, 2);
+  assert.equal(room.status, 'playing', '其他人还有机会，本轮继续');
+  assert.equal(room.turnPlayerId, exhaustedCase.guest.id);
+  assert.throws(
+    () => exhaustedCase.store.toggleWord(exhaustedCase.code, exhaustedCase.host.id, hostExtraWord),
+    (error) => error.code === 'NO_GUESSES_LEFT',
   );
 });
 
@@ -244,8 +372,14 @@ test('每人本轮两次机会用完就退出轮转；先猜中 +2，第二个�
   assert.equal(room.players[0].guessesUsed, 2);
   assert.equal(guest.id, room.turnPlayerId, '阿橘用完机会后只轮还 eligible 的小鹿');
 
-  // 只剩小鹿有猜词机会：小鹿跳过也还是自己的新回合。
-  store.skipTurn(code, guest.id);
+  // 只剩小鹿有猜词机会：进入最后一次机会，只能猜一次、不能跳过。
+  const guestLastChance = store.getStateFor(code, guest.id);
+  assert.equal(guestLastChance.viewer.lastChance, true);
+  assert.equal(guestLastChance.viewer.guessesRemaining, 1, '原本还剩两次，最后一人也只算一次');
+  assert.throws(
+    () => store.skipTurn(code, guest.id),
+    (error) => error.code === 'LAST_CHANCE' && error.status === 409,
+  );
   assert.equal(room.turnPlayerId, guest.id);
   assert.equal(room.status, 'playing');
 
@@ -292,6 +426,8 @@ test('每人本轮两次机会用完就退出轮转；先猜中 +2，第二个�
   assert.equal(room.status, 'playing', '有人先猜中后，本轮还要等其他人继续');
   assert.equal(room.turnPlayerId, guest.id);
   assert.equal(room.players[0].score, 2);
+  assert.equal(store.getStateFor(code, guest.id).viewer.lastChance, true, '先猜中后，剩下的小鹿进入最后一次机会');
+  assert.equal(store.getStateFor(code, guest.id).viewer.guessesRemaining, 1);
 
   const third = store.guessWord(code, guest.id, guestSecondRoundAnswer);
   assert.equal(third.points, 1);
@@ -303,6 +439,87 @@ test('每人本轮两次机会用完就退出轮转；先猜中 +2，第二个�
   );
   assert.equal(room.players[0].score, 2);
   assert.equal(room.players[1].score, 3);
+});
+
+test('收尾规则：两人里一人猜中后，最后一人只剩一次猜词、不能跳过，猜错直接结算', () => {
+  const { store, code, host, guest, room } = setup();
+  store.startRound(code, host.id);
+  const hostAnswer = room.assignments[host.id];
+  const guestAnswer = room.assignments[guest.id];
+
+  // 开局两个人都还在猜：没有最后机会，各有两次机会。
+  assert.equal(store.getStateFor(code, guest.id).lastChancePlayerId, null);
+  assert.equal(store.getStateFor(code, guest.id).viewer.lastChance, false);
+  assert.equal(store.getStateFor(code, guest.id).viewer.guessesRemaining, 2);
+
+  const solved = store.guessWord(code, host.id, hostAnswer);
+  assert.equal(solved.correct, true);
+  assert.equal(room.status, 'playing', '还有人没猜，本轮继续');
+  assert.equal(room.turnPlayerId, guest.id);
+
+  const guestView = store.getStateFor(code, guest.id);
+  assert.equal(guestView.lastChancePlayerId, guest.id);
+  assert.equal(guestView.viewer.lastChance, true);
+  assert.equal(guestView.viewer.isTurn, true);
+  assert.equal(guestView.viewer.guessesRemaining, 1, '最后一人哪怕原本有两次机会，也只能猜这一次');
+  assert.equal(guestView.players.find((player) => player.id === guest.id).lastChance, true);
+  assert.equal(guestView.players.find((player) => player.id === host.id).lastChance, false);
+  assert.throws(
+    () => store.skipTurn(code, guest.id),
+    (error) => error.code === 'LAST_CHANCE',
+  );
+  assert.equal(room.turnPlayerId, guest.id, '拒绝跳过后回合不变');
+
+  const wrongWord = room.words.find((word) => word !== guestAnswer);
+  const wrong = store.guessWord(code, guest.id, wrongWord);
+  assert.equal(wrong.correct, false);
+  assert.equal(room.status, 'finished', '最后一次猜错直接结算，不会再转回给最后一人');
+  assert.equal(room.players.find((player) => player.id === guest.id).guessesUsed, 2);
+  assert.equal(store.getStateFor(code, guest.id).viewer.guessesRemaining, 0);
+  assert.deepEqual(room.result.rankings.map((item) => item.name), ['阿橘']);
+});
+
+test('收尾规则：对手用完机会也会让最后一人只剩一次；还剩两人时照旧可以跳过', () => {
+  // 三个人时，一人猜中后还剩两人：不算最后机会，两人照旧各有两次、可以跳过。
+  const three = setup();
+  const third = three.store.joinRoom(three.code, { name: '第三人', avatar: 'preset:cat' });
+  three.store.startRound(three.code, three.host.id);
+  three.store.guessWord(three.code, three.host.id, three.room.assignments[three.host.id]);
+  assert.equal(three.room.status, 'playing');
+  assert.equal(three.store.getStateFor(three.code, three.guest.id).viewer.lastChance, false);
+  assert.equal(three.store.getStateFor(three.code, third.player.id).viewer.lastChance, false);
+  assert.equal(three.store.getStateFor(three.code, three.guest.id).viewer.guessesRemaining, 2);
+  assert.equal(three.store.getStateFor(three.code, third.player.id).viewer.guessesRemaining, 2);
+  assert.equal(three.room.turnPlayerId, three.guest.id);
+  three.store.skipTurn(three.code, three.guest.id);
+  assert.equal(three.room.turnPlayerId, third.player.id, '还剩两人时照旧可以跳过');
+
+  // 两个人时，房主把两次机会都猜错用完：轮到小鹿时同样触发最后机会。
+  const { store, code, host, guest, room } = setup();
+  store.startRound(code, host.id);
+  const hostAnswer = room.assignments[host.id];
+  const hostWrongs = room.words.filter((word) => word !== hostAnswer).slice(0, 2);
+  store.guessWord(code, host.id, hostWrongs[0]);
+  assert.equal(room.turnPlayerId, guest.id);
+  assert.equal(store.getStateFor(code, guest.id).viewer.lastChance, false, '两人都还有机会时不算最后机会');
+  store.skipTurn(code, guest.id);
+  assert.equal(room.turnPlayerId, host.id);
+  assert.equal(store.getStateFor(code, host.id).viewer.lastChance, false);
+
+  store.guessWord(code, host.id, hostWrongs[1]);
+  assert.equal(room.players.find((player) => player.id === host.id).guessesUsed, 2);
+  assert.equal(room.turnPlayerId, guest.id);
+  const guestView = store.getStateFor(code, guest.id);
+  assert.equal(guestView.viewer.lastChance, true, '对手用完机会后，最后一人同样只剩最后一次');
+  assert.equal(guestView.viewer.guessesRemaining, 1);
+  assert.throws(
+    () => store.skipTurn(code, guest.id),
+    (error) => error.code === 'LAST_CHANCE',
+  );
+  const solved = store.guessWord(code, guest.id, room.assignments[guest.id]);
+  assert.equal(solved.correct, true);
+  assert.equal(solved.points, 2);
+  assert.equal(room.status, 'finished');
 });
 
 test('没人猜中不加分；四次机会都猜错后自动结算；4 轮后总榜、再来一局分数清零', () => {

@@ -2,7 +2,10 @@ const API_ROOT = '/api';
 const STORAGE_KEYS = {
   profile: 'tietie.profile.v1',
   session: 'tietie.session.v1',
+  clientId: 'tietie.client.v1',
 };
+const CLIENT_COOKIE = 'tietie_client';
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9_-]{12,80}$/;
 const ROOM_CODE_LENGTH = 4;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -132,6 +135,7 @@ const ui = {
   busyGuess: false,
   leaving: false,
   pendingAction: false,
+  clientId: '',
 };
 
 // ------------------------------------------------------------------ 基础工具
@@ -173,6 +177,44 @@ function writeStorage(key, value) {
   } catch {
     /* 隐私模式下存不了也不影响本局游戏 */
   }
+}
+
+function readCookie(name) {
+  try {
+    const prefix = `${name}=`;
+    const row = document.cookie.split('; ').find((part) => part.startsWith(prefix));
+    return row ? decodeURIComponent(row.slice(prefix.length)) : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 浏览器级匿名标识：在发入座请求之前就生成并保存（localStorage + cookie 兜底），
+ * 这样请求超时/响应丢失/刷新/只丢 session 后重试，服务端都能接回同一个座位，不会再冒出一个新 ID。
+ */
+function ensureClientId() {
+  if (ui.clientId) return ui.clientId;
+  let id = readStorage(STORAGE_KEYS.clientId);
+  if (typeof id !== 'string' || !CLIENT_ID_PATTERN.test(id)) id = readCookie(CLIENT_COOKIE);
+  if (typeof id !== 'string' || !CLIENT_ID_PATTERN.test(id)) {
+    const bytes = new Uint8Array(18);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+    }
+    id = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  ui.clientId = id;
+  writeStorage(STORAGE_KEYS.clientId, id);
+  try {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${CLIENT_COOKIE}=${encodeURIComponent(id)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+  } catch {
+    /* cookie 存不了也不影响 localStorage 里的备份 */
+  }
+  return id;
 }
 
 function clearSession(code = null) {
@@ -565,16 +607,39 @@ async function submitHome(event) {
   ui.home.error = '';
   renderHome();
   try {
+    const clientId = ensureClientId();
     let data;
     if (tab === 'join') {
-      data = await api(`${API_ROOT}/rooms/${encodeURIComponent(code)}/join`, {
-        method: 'POST',
-        body: { name, avatar: ui.home.avatar },
+      // 如果这个房间原本就有会话，优先带着 playerId 回去（旧座位自动恢复）；
+      // 同时始终带 clientId，响应丢失后重发也不会多出一个新座位。
+      const session = readStorage(STORAGE_KEYS.session);
+      const resumeId = session?.roomCode === code && session.playerId ? session.playerId : '';
+      const joinBody = (playerId) => ({
+        name,
+        avatar: ui.home.avatar,
+        clientId,
+        ...(playerId ? { playerId } : {}),
       });
+      try {
+        data = await api(`${API_ROOT}/rooms/${encodeURIComponent(code)}/join`, {
+          method: 'POST',
+          body: joinBody(resumeId),
+        });
+      } catch (error) {
+        if (resumeId && error.code === 'PLAYER_NOT_FOUND') {
+          clearSession(code);
+          data = await api(`${API_ROOT}/rooms/${encodeURIComponent(code)}/join`, {
+            method: 'POST',
+            body: joinBody(''),
+          });
+        } else {
+          throw error;
+        }
+      }
     } else {
       data = await api(`${API_ROOT}/rooms`, {
         method: 'POST',
-        body: { name, avatar: ui.home.avatar },
+        body: { name, avatar: ui.home.avatar, clientId },
       });
     }
     ui.home.busy = false;
@@ -826,11 +891,22 @@ function applyState(next, { announce = true } = {}) {
       ui.modal.selected = null;
     }
   }
+  if (ui.modal?.type === 'word') {
+    const shown = next.players.find((player) => player.id === ui.modal.playerId);
+    if (!shown || !shown.word || shown.word !== ui.modal.word || next.round !== ui.modal.round) {
+      ui.modal = null;
+    }
+  }
   renderRoom();
 }
 
 function announceChanges(prev, next) {
   if (!ui.me) return;
+  // 这一条放在房主变更提示之前：如果恰逢房主离桌，优先把“你成了房主”弹出来；
+  // 最后一次机会的提示在词板/回合区/猜词弹板里都常驻，不会漏掉。
+  if (next.status === 'playing' && next.viewer?.lastChance && !prev.viewer?.lastChance) {
+    showToast('这是你的最后一次机会了');
+  }
   if (next.status === 'lobby' && prev.status === 'lobby' && next.players.length > prev.players.length) {
     const prevIds = new Set(prev.players.map((player) => player.id));
     const joined = next.players.find((player) => !prevIds.has(player.id) && !player.isViewer);
@@ -920,9 +996,9 @@ function lobbyContentHTML(s) {
   }).join('');
 
   const scoreRule = count >= 3
-    ? `${count} 人计分：第 1 个猜中 +${count}，第 2 个 +${count - 1}，依次递减，最后一个 +1；无人猜中 0 分。`
+    ? `${count} 人计分：第 1 个猜中 +${count}，第 2 个 +${count - 1}，依次递减，最后一个 +1；无人猜中 0 分。只剩最后一人时只剩最后一次猜词、不能跳过。`
     : count === 2
-      ? '2 人计分：先猜中 +2，第二个猜中 +1；没人猜中 0 分。'
+      ? '2 人计分：先猜中 +2，第二个猜中 +1；没人猜中 0 分。只剩最后一人时只剩最后一次猜词、不能跳过。'
       : '至少 2 人开局；按人数计分：第 1 个猜中 +人数，之后依次递减 1 分。';
 
   const headline = lobbyHeadline(count, viewerHost);
@@ -971,10 +1047,10 @@ function lobbyContentHTML(s) {
     </section>
 
     <section class="howto" aria-label="怎么玩">
-      <div class="howto-step"><span class="howto-num">1</span><p><strong>看朋友的词</strong><span>你的头顶没有词，朋友的全看得见。</span></p></div>
-      <div class="howto-step"><span class="howto-num">2</span><p><strong>轮到你时开口问</strong><span>“我是动物吗？”只问能答是或不是的问题；问完点“跳过”。</span></p></div>
-      <div class="howto-step"><span class="howto-num">3</span><p><strong>把不可能的按灭</strong><span>只有轮到你时才能按；点一下熄灭，再点一下点亮。</span></p></div>
-      <div class="howto-step"><span class="howto-num">4</span><p><strong>两次机会猜自己</strong><span>每回合最多猜一次、本轮共两次；按猜中顺序拿 N、N−1……到 1 分；共 ${totalRounds} 轮，看累计总分。</span></p></div>
+      <div class="howto-step"><span class="howto-num">1</span><p><strong>看朋友的词</strong><span>你的头顶没有词，朋友的全看得见；字太小或被截断时，点一下头上的词就能放大看全。</span></p></div>
+      <div class="howto-step"><span class="howto-num">2</span><p><strong>轮到你时开口问</strong><span>“我是动物吗？”只问能答是或不是的问题；问完点“跳过”（只剩你一个人时不能跳过）。</span></p></div>
+      <div class="howto-step"><span class="howto-num">3</span><p><strong>把不可能的按灭</strong><span>不用等自己的回合，随时都能按自己的词板；点一下熄灭，再点一下点亮。</span></p></div>
+      <div class="howto-step"><span class="howto-num">4</span><p><strong>两次机会猜自己</strong><span>每回合最多猜一次、本轮共两次；只剩最后一个人时只剩最后一次机会。按猜中顺序拿 N、N−1……到 1 分；共 ${totalRounds} 轮，看累计总分。</span></p></div>
     </section>
 
     <div class="lobby-actions">
@@ -996,7 +1072,11 @@ function gameSeatHTML(player, s) {
   let above = '';
   if (!self) {
     if (player.word) {
-      above = `<div class="head-card"><span class="head-card-tape" aria-hidden="true"></span><span class="head-card-text">${esc(player.word)}</span></div>`;
+      // 系统字号被调大时，头上的词卡可能只显示前几个字；做成按钮，点一下打开大字词卡看全。
+      above = `<button type="button" class="head-card" data-action="open-word" data-player-id="${esc(player.id)}" aria-haspopup="dialog" aria-label="${esc(player.name)} 的词：${esc(player.word)}，点一下放大查看" title="点一下看大字">
+        <span class="head-card-tape" aria-hidden="true"></span>
+        <span class="head-card-text">${esc(player.word)}</span>
+      </button>`;
     } else if (player.waiting) {
       above = '<div class="waiting-tag">下局加入</div>';
     }
@@ -1106,9 +1186,12 @@ function resultHTML(s) {
 function boardHTML(s) {
   const excluded = new Set(s.viewer.excluded);
   const activeStatus = s.status === 'playing';
-  const current = s.players.find((player) => player.id === s.turnPlayerId);
-  const canAct = activeStatus && !s.viewer.waiting && !s.viewer.solved && s.viewer.isTurn && s.viewer.guessesRemaining > 0;
-  const inactive = !canAct;
+  // 划词和猜词分开判断：本轮还在猜的人随时都能划自己的词板；
+  // 猜仍然只属于当前回合玩家。
+  const canToggle = activeStatus && !s.viewer.waiting && !s.viewer.solved && s.viewer.guessesRemaining > 0;
+  const canGuess = canToggle && s.viewer.isTurn;
+  const boardLocked = !canToggle;
+  const lastChance = Boolean(s.viewer.lastChance);
   const remaining = s.words.filter((word) => !excluded.has(word)).length;
   let hint;
   if (!activeStatus) {
@@ -1117,10 +1200,12 @@ function boardHTML(s) {
     hint = '下一轮开始后就能按灭词板';
   } else if (s.viewer.solved) {
     hint = s.viewer.roundPoints > 0 ? `你已猜中，本轮 +${s.viewer.roundPoints} 分，等其他人继续` : '你已猜中，等其他人继续';
+  } else if (lastChance) {
+    hint = '这是你的最后一次机会了：问完只能猜一次';
+  } else if (s.viewer.guessesRemaining <= 0) {
+    hint = '你本轮的猜词机会用完了，只能看别人猜、回答提问';
   } else if (!s.viewer.isTurn) {
-    hint = s.viewer.guessesRemaining <= 0
-      ? '你本轮的猜词机会用完了，只能看别人猜、回答提问'
-      : current ? `现在轮到 ${esc(current.name)}，等 TA 结束回合` : '等别的朋友结束回合';
+    hint = '词板随时可以划，等轮到你就能猜';
   } else {
     hint = `问完点「跳过」；本轮还能猜 ${s.viewer.guessesRemaining} 次`;
   }
@@ -1129,26 +1214,27 @@ function boardHTML(s) {
   else if (s.viewer.waiting) guessLabel = '下一轮加入';
   else if (s.viewer.solved) guessLabel = '已猜中';
   else if (s.viewer.guessesRemaining <= 0) guessLabel = '机会用完了';
+  else if (lastChance) guessLabel = '最后一次猜词';
   else if (!s.viewer.isTurn) guessLabel = '还没轮到你';
 
   const tiles = s.words.map((word) => {
     const off = excluded.has(word);
     const length = [...word].length;
     const textClass = length >= 5 ? 'tile-text tile-text--xlong' : length === 4 ? 'tile-text tile-text--long' : 'tile-text';
-    return `<button type="button" class="word-tile${off ? ' is-off' : ''}" data-action="toggle-word" data-word="${esc(word)}" aria-pressed="${off}" aria-label="${esc(word)}，${off ? '已排除，点击点亮' : '亮着，点击排除'}" ${inactive ? 'disabled' : ''}>
+    return `<button type="button" class="word-tile${off ? ' is-off' : ''}" data-action="toggle-word" data-word="${esc(word)}" aria-pressed="${off}" aria-label="${esc(word)}，${off ? '已排除，点击点亮' : '亮着，点击排除'}" ${boardLocked ? 'disabled' : ''}>
       <span class="tile-light" aria-hidden="true"></span>
       <span class="${textClass}">${esc(word)}</span>
       <span class="tile-x" aria-hidden="true">×</span>
     </button>`;
   }).join('');
 
-  return `<section class="board${inactive ? ' board--inactive' : ''}" aria-labelledby="board-title">
+  return `<section class="board${boardLocked ? ' board--inactive' : ''}" aria-labelledby="board-title">
     <div class="board-head">
       <div class="board-copy">
         <div class="board-title-row"><h2 id="board-title">排除词板</h2><span class="board-count">亮着 ${remaining}/${s.words.length}</span></div>
-        <p class="board-hint">${hint}</p>
+        <p class="board-hint${lastChance ? ' board-hint--last-chance' : ''}">${hint}</p>
       </div>
-      <button type="button" class="btn btn--guess guess-btn" data-action="open-guess" ${inactive ? 'disabled' : ''}>${ICONS.spark}<span>${guessLabel}</span></button>
+      <button type="button" class="btn btn--guess guess-btn" data-action="open-guess" ${canGuess ? '' : 'disabled'}>${ICONS.spark}<span>${guessLabel}</span></button>
     </div>
     <div class="word-grid" role="group" aria-label="排除词板，点击可切换排除状态">${tiles}</div>
   </section>`;
@@ -1163,10 +1249,11 @@ function gameContentHTML(s) {
   let metaHint;
   if (s.status !== 'playing') metaHint = s.gameOver ? '本局结束' : '本轮结束';
   else if (viewer.waiting) metaHint = '下一轮加入';
+  else if (viewer.isTurn && viewer.lastChance) metaHint = '最后一次机会';
   else if (viewer.isTurn) metaHint = '轮到你';
   else if (current) metaHint = `轮到 ${current.name}`;
   else metaHint = '等待回合';
-  const skipButton = s.status === 'playing' && viewer.isTurn
+  const skipButton = s.status === 'playing' && viewer.isTurn && !viewer.lastChance
     ? '<button type="button" class="skip-btn" data-action="skip-turn" aria-label="跳过自己的回合"><span>跳过</span><span class="skip-arrow" aria-hidden="true">›</span></button>'
     : '';
 
@@ -1215,6 +1302,16 @@ function guessModalHTML(s) {
   const candidates = s.words.filter((word) => !excluded.has(word));
   const selected = ui.modal?.selected && candidates.includes(ui.modal.selected) ? ui.modal.selected : null;
   ui.modal.selected = selected;
+  const remainingChances = s.viewer.guessesRemaining;
+  const lastChance = Boolean(s.viewer.lastChance);
+  const chanceTitle = lastChance
+    ? '这是你的最后一次机会了'
+    : remainingChances >= 2 ? '还有两次机会' : '最后一次机会啦';
+  const chanceNote = lastChance ? '只能猜这一次，猜错本轮结束' : '每回合只能猜一次';
+  const chanceClass = lastChance || remainingChances <= 1 ? ' chance-banner--last' : '';
+  const subText = lastChance
+    ? '只剩你还有猜词机会，这一猜不管对错本轮都会结束。只从还亮着的词里选一个，猜错的那张会自动按灭。'
+    : `你本轮还剩 ${remainingChances} 次猜词机会；只从还亮着的词里选一个，猜错的那张会自动按灭，并轮到下一位。`;
   const chips = candidates.map((word, index) => {
     const isSelected = word === selected;
     return `<button type="button" class="guess-chip${isSelected ? ' is-selected' : ''}" data-action="select-guess" data-index="${index}" aria-pressed="${isSelected}">${esc(word)}</button>`;
@@ -1227,13 +1324,37 @@ function guessModalHTML(s) {
         <div><p class="sheet-kicker">锁定答案</p><h2 id="sheet-title">你觉得自己是什么？</h2></div>
         <button type="button" class="icon-btn" data-action="close-modal" aria-label="关闭">${ICONS.close}</button>
       </header>
-      <p class="sheet-sub">你本轮还剩 ${s.viewer.guessesRemaining} 次猜词机会；每回合只能猜一次，猜错后立即轮到下一位。只从还亮着的词里选一个，猜错的那张会自动按灭。</p>
+      <div class="chance-banner${chanceClass}" role="status">
+        <strong class="chance-banner-title">${chanceTitle}</strong>
+        <span class="chance-banner-note">${chanceNote}</span>
+      </div>
+      <p class="sheet-sub">${subText}</p>
       ${candidates.length
         ? `<div class="guess-grid" role="group" aria-label="还亮着的词">${chips}</div>`
         : '<div class="empty-note">词板上的牌全被你按灭了。先点亮几张，再回来猜吧。</div>'}
       <div class="sheet-foot">
         <button type="button" class="btn btn--primary btn--wide" data-action="confirm-guess" ${!selected || ui.busyGuess ? 'disabled' : ''}>${selected ? `就是「${esc(selected)}」` : '先选一个词吧'}</button>
         <button type="button" class="btn btn--quiet btn--wide" data-action="close-modal">再想想</button>
+      </div>
+    </section>`;
+}
+
+function wordModalHTML(s) {
+  const player = s.players.find((item) => item.id === ui.modal?.playerId);
+  if (!player || !player.word) return '';
+  return `<div class="overlay-backdrop" data-action="close-modal" aria-hidden="true"></div>
+    <section class="sheet word-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <div><p class="sheet-kicker">${esc(player.name)} 头上的词</p><h2 id="sheet-title">看清楚啦</h2></div>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="关闭">${ICONS.close}</button>
+      </header>
+      <div class="word-zoom">
+        <span class="word-zoom-text">${esc(player.word)}</span>
+      </div>
+      <p class="sheet-sub">字太小、没显示全都不怕：点任意人头上的词，随时都能放大看全。</p>
+      <div class="sheet-foot">
+        <button type="button" class="btn btn--primary btn--wide" data-action="close-modal">知道了</button>
       </div>
     </section>`;
 }
@@ -1294,8 +1415,15 @@ function renderOverlay() {
   }
   let html = '';
   if (ui.modal.type === 'guess') html = guessModalHTML(ui.room);
+  else if (ui.modal.type === 'word') html = wordModalHTML(ui.room);
   else if (ui.modal.type === 'share') html = shareModalHTML(ui.room);
   else if (ui.modal.type === 'leave') html = leaveModalHTML();
+  if (!html) {
+    ui.modal = null;
+    overlay.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    return;
+  }
   overlay.innerHTML = `<div class="overlay">${html}</div>`;
   document.body.classList.add('modal-open');
   const sheet = $('.sheet', overlay);
@@ -1342,7 +1470,7 @@ async function roomAction(payload, { scrollTop = false } = {}) {
 }
 
 async function toggleWord(word) {
-  if (!ui.me || !ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting || ui.room.viewer.solved || !ui.room.viewer.isTurn) return;
+  if (!ui.me || !ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting || ui.room.viewer.solved || ui.room.viewer.guessesRemaining <= 0) return;
   try {
     const data = await api(`${API_ROOT}/rooms/${encodeURIComponent(ui.me.roomCode)}/action`, {
       method: 'POST',
@@ -1374,7 +1502,8 @@ async function confirmGuess() {
     } else {
       const left = data.state.viewer.guessesRemaining;
       if (data.state.status !== 'playing') {
-        showToast(`不是「${word}」，本轮结束，没人猜中`);
+        const anySolved = (data.state.rankings?.length || 0) > 0;
+        showToast(`不是「${word}」，本轮结束${anySolved ? '' : '，没人猜中'}`);
       } else if (left <= 0) {
         showToast(`不是「${word}」，两次机会用完了，只能看别人猜、回答提问啦`);
       } else {
@@ -1433,9 +1562,10 @@ async function skipTurn() {
   const s = ui.room;
   if (!s || s.status !== 'playing' || !s.viewer.isTurn || ui.roomActionLock) return;
   const result = await roomAction({ type: 'skip' });
-  if (result?.state?.status === 'playing' && result.state.viewer.isTurn) {
-    showToast('只剩你还有猜词机会，现在还是你的回合');
-  }
+  const next = result?.state;
+  if (!next || next.status !== 'playing') return;
+  const nextPlayer = next.players.find((player) => player.id === next.turnPlayerId);
+  showToast(nextPlayer ? `已跳过，轮到 ${nextPlayer.name} 了` : '已跳过');
 }
 
 // ------------------------------------------------------------------ 点击 / 键盘 / 文件事件
@@ -1482,6 +1612,13 @@ document.addEventListener('click', async (event) => {
     if (action === 'open-guess') {
       if (!ui.room || ui.room.status !== 'playing' || ui.room.viewer.waiting || !ui.room.viewer.isTurn || ui.room.viewer.guessesRemaining <= 0) return;
       openModal({ type: 'guess', selected: null });
+      return;
+    }
+    if (action === 'open-word') {
+      const s = ui.room;
+      const player = s?.players.find((item) => item.id === target.dataset.playerId && !item.isViewer && item.word);
+      if (!player) return;
+      openModal({ type: 'word', playerId: player.id, word: player.word, round: s.round });
       return;
     }
     if (action === 'select-guess') {
@@ -1713,12 +1850,13 @@ async function boot() {
 }
 
 async function handleInviteBoot(code) {
+  const clientId = ensureClientId();
   const session = readStorage(STORAGE_KEYS.session);
   if (session && session.roomCode === code && session.playerId) {
     try {
       const data = await api(`${API_ROOT}/rooms/${encodeURIComponent(code)}/join`, {
         method: 'POST',
-        body: { playerId: session.playerId },
+        body: { playerId: session.playerId, clientId },
       });
       enterRoom(data);
       return true;
@@ -1742,7 +1880,7 @@ async function handleInviteBoot(code) {
     try {
       const data = await api(`${API_ROOT}/rooms/${encodeURIComponent(code)}/join`, {
         method: 'POST',
-        body: { name: ui.profile.name, avatar: ui.profile.avatar },
+        body: { name: ui.profile.name, avatar: ui.profile.avatar, clientId },
       });
       enterRoom(data);
       return true;

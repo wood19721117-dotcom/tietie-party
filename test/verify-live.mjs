@@ -117,7 +117,7 @@ if (config.publicUrl) {
 // 2. 建房、二人入座与 SSE
 const created = await api('/api/rooms', {
   method: 'POST',
-  body: { name: '上线验收-甲', avatar: 'preset:fox', packId: 'kitchen' },
+  body: { name: '上线验收-甲', avatar: 'preset:fox', packId: 'kitchen', clientId: 'verify-host-client-123456' },
 });
 const code = created.roomCode;
 const hostId = created.playerId;
@@ -127,10 +127,30 @@ console.log(`✓ 创建房间成功：${code}`);
 
 const joined = await api(`/api/rooms/${code}/join`, {
   method: 'POST',
-  body: { name: '上线验收-乙', avatar: 'preset:panda' },
+  body: { name: '上线验收-乙', avatar: 'preset:panda', clientId: 'verify-guest-client-123456' },
 });
 const guestId = joined.playerId;
+assert.equal(joined.resumed, false);
+assert.equal(joined.state.players.length, 2);
 console.log('✓ 第二位玩家通过接口入座成功');
+
+// 入座幂等：同一浏览器重试加入、或者刷新时带 playerId 回来，都还是同一个玩家 ID，不会多出第二个座位。
+const retriedJoin = await api(`/api/rooms/${code}/join`, {
+  method: 'POST',
+  body: { name: '上线验收-乙', avatar: 'preset:panda', clientId: 'verify-guest-client-123456' },
+});
+assert.equal(retriedJoin.playerId, guestId);
+assert.equal(retriedJoin.resumed, true);
+assert.equal(retriedJoin.state.players.length, 2, '重试入座后仍然是 2 人');
+const refreshedJoin = await api(`/api/rooms/${code}/join`, {
+  method: 'POST',
+  body: { playerId: guestId, clientId: 'verify-guest-client-123456' },
+});
+assert.equal(refreshedJoin.playerId, guestId);
+assert.equal(refreshedJoin.resumed, true);
+assert.equal(refreshedJoin.state.viewer.id, guestId);
+assert.equal(refreshedJoin.state.players.length, 2);
+console.log('✓ 重试 / 刷新入座仍是同一个玩家 ID，没有新增重复座位');
 
 // 3. 开局、私密视图、回合限制、跳过、两次机会和 2/1 计分
 const started = await api(`/api/rooms/${code}/action`, {
@@ -154,13 +174,32 @@ assert.equal(guestView.state.viewer.isTurn, false);
 assert.equal(guestView.state.viewer.guessesRemaining, 2);
 console.log('✓ 双方都能看到对方的词');
 
+// 划词不要求轮到自己：还没轮到的客人也能按灭/点亮自己的词板，只影响自己、不改变回合。
+const guestToggleWord = started.state.words.find((word) => word !== guestWordAsSeenByHost);
 const guestTooEarly = await request(`/api/rooms/${code}/action`, {
   method: 'POST',
-  body: { playerId: guestId, type: 'toggle', word: started.state.words[0] },
+  body: { playerId: guestId, type: 'toggle', word: guestToggleWord },
 });
-assert.equal(guestTooEarly.response.status, 409);
-assert.equal(guestTooEarly.data.error.code, 'NOT_YOUR_TURN');
-console.log('✓ 非当前回合玩家不能操作词板');
+assert.equal(guestTooEarly.response.status, 200);
+assert.equal(guestTooEarly.data.excluded, true);
+assert.ok(guestTooEarly.data.state.viewer.excluded.includes(guestToggleWord));
+assert.equal(guestTooEarly.data.state.turnPlayerId, hostId, '客人划词不会改变回合');
+const guestRelit = await api(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'toggle', word: guestToggleWord },
+});
+assert.equal(guestRelit.excluded, false);
+assert.ok(!guestRelit.state.viewer.excluded.includes(guestToggleWord));
+console.log('✓ 非当前回合的玩家也能点亮/点灭自己的词板，回合不变');
+
+// 猜词仍然只属于当前回合玩家：还没轮到的客人不能猜。
+const guestGuessTooEarly = await request(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'guess', word: guestWordAsSeenByHost },
+});
+assert.equal(guestGuessTooEarly.response.status, 409);
+assert.equal(guestGuessTooEarly.data.error.code, 'NOT_YOUR_TURN');
+console.log('✓ 非当前回合玩家仍然不能猜词');
 
 const wrongWord = started.state.words.find((word) => word !== hostWord);
 const toggledOff = await api(`/api/rooms/${code}/action`, {
@@ -220,6 +259,19 @@ assert.equal(correctGuess.state.turnPlayerId, guestId);
 assert.equal(correctGuess.state.viewer.word, null, '本轮未结束时不揭晓自己的词');
 assert.equal(correctGuess.state.players.find((player) => player.id === hostId).score, 2);
 console.log('✓ 第一个猜中 +2 分，积分榜实时更新，本轮继续');
+
+// 只剩最后一个人还有猜词机会：进入最后一次机会，只算 1 次、不能跳过。
+const guestLastChance = await api(`/api/rooms/${code}?playerId=${guestId}`);
+assert.equal(guestLastChance.state.viewer.lastChance, true);
+assert.equal(guestLastChance.state.viewer.guessesRemaining, 1, '最后一人原本剩 2 次也只算 1 次');
+assert.equal(guestLastChance.state.lastChancePlayerId, guestId);
+const skipLastChance = await request(`/api/rooms/${code}/action`, {
+  method: 'POST',
+  body: { playerId: guestId, type: 'skip' },
+});
+assert.equal(skipLastChance.response.status, 409);
+assert.equal(skipLastChance.data.error.code, 'LAST_CHANCE');
+console.log('✓ 只剩最后一人时进入最后一次机会：只算 1 次猜词，不能跳过');
 
 const guestGuess = await api(`/api/rooms/${code}/action`, {
   method: 'POST',

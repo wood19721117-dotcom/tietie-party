@@ -377,6 +377,7 @@ export function createTietieServer({
         name: bodyString(body, 'name'),
         avatar: bodyString(body, 'avatar') || undefined,
         packId: bodyString(body, 'packId') || undefined,
+        clientId: bodyString(body, 'clientId') || undefined,
       });
       store.markSeen(room.code, player.id);
       sendJson(res, 201, {
@@ -406,6 +407,7 @@ export function createTietieServer({
           name: bodyString(body, 'name'),
           avatar: bodyString(body, 'avatar') || undefined,
           playerId: bodyString(body, 'playerId') || undefined,
+          clientId: bodyString(body, 'clientId') || undefined,
         });
         store.markSeen(result.room.code, result.player.id);
         sendJson(res, 200, {

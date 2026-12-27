@@ -273,6 +273,19 @@ test('HTTP 与 SSE：私密视图、实时同步、猜错通知、结算和房�
   assert.equal(bToggled.json.viewer.excluded.length, 0);
   assert.equal(bToggled.json.viewer.word, null);
 
+  // 非当前回合的客人也能划自己的词板：只影响自己的排除，不会推进回合。
+  const guestTile = playingB.json.words.find((word) => word !== guestAnswer);
+  const guestToggle = await apiCall(base, 'POST', `/api/rooms/${code}/action`, {
+    playerId: guestId,
+    type: 'toggle',
+    word: guestTile,
+  });
+  assert.equal(guestToggle.status, 200);
+  assert.equal(guestToggle.data.excluded, true);
+  assert.deepEqual(guestToggle.data.state.viewer.excluded, [guestTile]);
+  assert.equal(guestToggle.data.state.turnPlayerId, hostId, '客人划词不会抢走回合');
+  assert.deepEqual(toggled.data.state.viewer.excluded, [tile], '房主的词板不受客人划词影响');
+
   // 猜错：自己按灭，朋友收到提示，不泄题
   const fromNoticeB = b.events.length;
   const fromWrongA = a.events.length;
@@ -583,4 +596,74 @@ test('HTTP 校验、轮询在线和 3 人候场流转', { timeout: 12_000 }, asy
     body: '{bad json',
   });
   assert.equal(badJson.status, 400);
+});
+
+test('HTTP 入座幂等：重试/刷新/只丢 session 都用同一个玩家 ID，不新增重复座位', { timeout: 10_000 }, async (t) => {
+  const app = createTietieServer({
+    port: 0,
+    host: '127.0.0.1',
+    persistPath: null,
+    logger: quietLogger,
+    random: seededRandom(321),
+  });
+  const { port } = await app.listen();
+  const base = `http://127.0.0.1:${port}`;
+  t.after(async () => { await app.close(); });
+
+  const created = await apiCall(base, 'POST', '/api/rooms', {
+    name: '阿橘',
+    avatar: 'preset:fox',
+    clientId: 'http-host-client-123456',
+  });
+  assert.equal(created.status, 201);
+  const code = created.data.roomCode;
+  const hostId = created.data.playerId;
+
+  const joinBody = { name: '小鹿', avatar: 'preset:panda', clientId: 'http-guest-client-123456' };
+  const joined = await apiCall(base, 'POST', `/api/rooms/${code}/join`, joinBody);
+  assert.equal(joined.status, 200);
+  assert.equal(joined.data.resumed, false);
+  assert.equal(joined.data.state.players.length, 2);
+  const guestId = joined.data.playerId;
+  assert.equal(joined.data.state.players.some((player) => 'clientId' in player), false, 'clientId 不暴露在 state 里');
+
+  // 模拟响应丢了之后用同一个 clientId 重发（浏览器重试/刷新自动入座）。
+  const retried = await apiCall(base, 'POST', `/api/rooms/${code}/join`, joinBody);
+  assert.equal(retried.status, 200);
+  assert.equal(retried.data.playerId, guestId);
+  assert.equal(retried.data.resumed, true);
+  assert.equal(retried.data.state.players.length, 2, '重复入座仍然是 2 人');
+
+  // 刷新时带 session 里的 playerId + clientId。
+  const refreshed = await apiCall(base, 'POST', `/api/rooms/${code}/join`, {
+    playerId: guestId,
+    clientId: joinBody.clientId,
+  });
+  assert.equal(refreshed.status, 200);
+  assert.equal(refreshed.data.playerId, guestId);
+  assert.equal(refreshed.data.resumed, true);
+  assert.equal(refreshed.data.state.viewer.id, guestId);
+  assert.equal(retried.data.state.players.length, 2);
+
+  // session 里的 playerId 已经过期，但同一个浏览器仍有 clientId → 找回原座位。
+  const recoveredByClient = await apiCall(base, 'POST', `/api/rooms/${code}/join`, {
+    playerId: 'stale-player-id',
+    clientId: joinBody.clientId,
+  });
+  assert.equal(recoveredByClient.status, 200);
+  assert.equal(recoveredByClient.data.playerId, guestId);
+  assert.equal(recoveredByClient.data.resumed, true);
+  assert.equal(recoveredByClient.data.state.players.length, 2);
+
+  // 换一个浏览器（新 clientId）才允许成为新玩家。
+  const another = await apiCall(base, 'POST', `/api/rooms/${code}/join`, {
+    name: '新朋友',
+    avatar: 'preset:cat',
+    clientId: 'http-other-client-123456',
+  });
+  assert.equal(another.status, 200);
+  assert.equal(another.data.resumed, false);
+  assert.notEqual(another.data.playerId, guestId);
+  assert.notEqual(another.data.playerId, hostId);
+  assert.equal(another.data.state.players.length, 3);
 });

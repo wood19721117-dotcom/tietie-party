@@ -2291,8 +2291,23 @@ svg {
   border-radius: 9px;
   background: var(--cream);
   box-shadow: 0 3px 0 var(--ink);
+  color: inherit;
+  font: inherit;
   text-align: center;
   white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow 0.1s ease;
+}
+
+.head-card:active {
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.head-card:focus-visible {
+  outline: 3px solid var(--coral);
+  outline-offset: 2px;
 }
 
 .head-card-tape {
@@ -2797,6 +2812,12 @@ svg {
   line-height: 1.45;
 }
 
+.board-hint--last-chance {
+  color: var(--coral-deep);
+  font-size: 13px;
+  font-weight: 900;
+}
+
 .guess-btn {
   flex: none;
   min-height: 48px;
@@ -3024,6 +3045,69 @@ svg {
   color: var(--ink-2);
   font-size: 13.5px;
   line-height: 1.7;
+}
+
+.chance-banner {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 2px 0 12px;
+  padding: 11px 14px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  background: var(--sun);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: center;
+}
+
+.chance-banner--last {
+  background: var(--coral-deep);
+  color: #fff8ed;
+}
+
+.chance-banner-title {
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.chance-banner-note {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  opacity: 0.92;
+}
+
+.word-zoom {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 132px;
+  margin: 2px 0 12px;
+  padding: 18px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 20px;
+  background: var(--sun);
+  box-shadow: 0 4px 0 var(--ink);
+  color: var(--ink);
+  text-align: center;
+}
+
+.word-zoom-text {
+  display: block;
+  max-width: 100%;
+  font-size: clamp(34px, 13vw, 56px);
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 
 .sheet-foot {
